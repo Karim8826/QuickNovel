@@ -51,6 +51,7 @@ class LinkToEpubActivity : AppCompatActivity() {
     private var transferStream: FileOutputStream? = null
     private var expectedBytes = 0L
     private var writtenBytes = 0L
+    private var lastReportedPercent = -1
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -262,6 +263,7 @@ class LinkToEpubActivity : AppCompatActivity() {
                 transferStream = FileOutputStream(transferFile!!)
                 expectedBytes = size
                 writtenBytes = 0L
+                lastReportedPercent = 0
                 runOnUiThread {
                     status.text = "Receiving EPUB…"
                     progress.visibility = ProgressBar.VISIBLE
@@ -281,9 +283,12 @@ class LinkToEpubActivity : AppCompatActivity() {
                 stream.write(bytes)
                 writtenBytes += bytes.size
                 val percent = ((writtenBytes * 100L) / expectedBytes).toInt().coerceIn(0, 100)
-                runOnUiThread {
-                    progress.progress = percent
-                    status.text = "Receiving EPUB… $percent%"
+                if (percent != lastReportedPercent) {
+                    lastReportedPercent = percent
+                    runOnUiThread {
+                        progress.progress = percent
+                        status.text = "Receiving EPUB… $percent%"
+                    }
                 }
             }
         }
@@ -359,6 +364,7 @@ class LinkToEpubActivity : AppCompatActivity() {
         transferFile = null
         expectedBytes = 0L
         writtenBytes = 0L
+        lastReportedPercent = -1
     }
 
     private fun pruneOldTransfers() {
