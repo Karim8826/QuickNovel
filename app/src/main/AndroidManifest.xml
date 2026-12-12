@@ -249,7 +249,7 @@
         </activity>
 
         <activity
-            android:name=".LinkToEpubActivity"
+            android:name=".AliceSWExportActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:exported="false" />
 
