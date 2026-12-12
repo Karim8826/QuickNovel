@@ -1,11 +1,13 @@
 package com.lagradost.quicknovel.ui.settings
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +25,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,12 +38,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.integerArrayResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -61,6 +67,7 @@ import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.FileHelper
 import com.lagradost.quicknovel.FileStorage
 import com.lagradost.quicknovel.update.GithubScreen
+import com.lagradost.quicknovel.providers.AliceSWAuth
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.downloader.BookLimiter
 import com.lagradost.quicknovel.mvvm.logError
@@ -218,6 +225,15 @@ object SettingScreen : SearchableSettings {
                         subtitleProvider = { v, _ ->
                             stringResource(R.string.active_providers, v.size)
                         }),
+                )
+            ),
+            Preference.PreferenceGroup(
+                title = "AliceSW account",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.CustomPreference(
+                        title = "AliceSW login",
+                        content = { AliceSWLoginPreference() }
+                    )
                 )
             ),
             Preference.PreferenceGroup(
@@ -648,5 +664,139 @@ fun RoundColor(color: Color) {
 private fun SettingScreenPreview() {
     CloudStreamPreviewTheme {
         SettingScreen.Content()
+    }
+}
+
+@Composable
+private fun AliceSWLoginPreference() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showDialog by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var captchaAnswer by remember { mutableStateOf("") }
+    var captcha by remember { mutableStateOf<AliceSWAuth.Captcha?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var loggedIn by remember { mutableStateOf(AliceSWAuth.authorization(context) != null) }
+
+    TextPreferenceWidget(
+        title = "AliceSW account",
+        subtitle = if (loggedIn) "Signed in. Tap to manage your account." else "Sign in to read chapters beyond guest access.",
+        icon = painterResource(R.drawable.account_circle_24px),
+        onPreferenceClick = {
+            message = ""
+            showDialog = true
+            scope.launch {
+                busy = true
+                runCatching { AliceSWAuth.fetchCaptcha() }
+                    .onSuccess { captcha = it }
+                    .onFailure { message = it.message ?: "Could not load captcha." }
+                busy = false
+            }
+        }
+    )
+
+    if (showDialog) {
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
+            onDismissRequest = { if (!busy) showDialog = false },
+            title = { Text("Sign in to AliceSW") },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    Text(
+                        "Use your AliceSW email and password. The site requires a 4-character image captcha."
+                    )
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    captcha?.let { challenge ->
+                        val bitmap = remember(challenge.id) {
+                            BitmapFactory.decodeByteArray(challenge.image, 0, challenge.image.size)?.asImageBitmap()
+                        }
+                        bitmap?.let {
+                            Image(
+                                bitmap = it,
+                                contentDescription = "AliceSW captcha",
+                                modifier = Modifier.padding(vertical = 8.dp).height(64.dp)
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = captchaAnswer,
+                        onValueChange = { captchaAnswer = it.take(4).uppercase() },
+                        label = { Text("Captcha (4 characters)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                runCatching { AliceSWAuth.fetchCaptcha() }
+                                    .onSuccess { captcha = it; captchaAnswer = "" }
+                                    .onFailure { message = it.message ?: "Could not refresh captcha." }
+                                busy = false
+                            }
+                        }
+                    ) { Text("Refresh captcha") }
+                    if (message.isNotBlank()) {
+                        Text(message, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && captcha != null && email.isNotBlank() && password.isNotBlank() && captchaAnswer.length == 4,
+                    onClick = {
+                        val challenge = captcha ?: return@TextButton
+                        scope.launch {
+                            busy = true
+                            val result = AliceSWAuth.login(context, email, password, challenge, captchaAnswer)
+                            message = result.message
+                            if (result.success) {
+                                loggedIn = true
+                                showDialog = false
+                                password = ""
+                            } else {
+                                runCatching { AliceSWAuth.fetchCaptcha() }
+                                    .onSuccess { captcha = it; captchaAnswer = "" }
+                            }
+                            busy = false
+                        }
+                    }
+                ) { Text(if (busy) "Please wait…" else "Sign in") }
+            },
+            dismissButton = {
+                androidx.compose.foundation.layout.Row {
+                    if (loggedIn) {
+                        TextButton(
+                            enabled = !busy,
+                            onClick = {
+                                AliceSWAuth.logout(context)
+                                loggedIn = false
+                                showDialog = false
+                            }
+                        ) { Text("Sign out") }
+                    }
+                    TextButton(enabled = !busy, onClick = { showDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        )
     }
 }
