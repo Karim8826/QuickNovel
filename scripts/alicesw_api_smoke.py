@@ -71,7 +71,9 @@ def main():
     assert found, "search returned no books"
 
     candidates = [book for book in books + found if isinstance(book, dict) and book.get("id")]
-    candidates.sort(key=lambda book: int(book.get("chapter_count") or 0), reverse=True)
+    # Use a small catalogue for CI; choosing the largest book can make the live
+    # smoke test wait over 90 seconds on AliceSW's known huge-book endpoint.
+    candidates.sort(key=lambda book: int(book.get("chapter_count") or 0))
     book = candidates[0]
     book_id = book["id"]
 
