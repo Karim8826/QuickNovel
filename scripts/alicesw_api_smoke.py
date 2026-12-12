@@ -68,7 +68,16 @@ def main():
         lambda: get_json(f"/api/v1/search/books?q={query}&page=1&page_size=10"),
     )
     found = items(search)
-    assert found, "search returned no books"
+    assert found, "Chinese search returned no books"
+
+    # English text is accepted by the same endpoint; the Android provider
+    # additionally translates it to Chinese and merges both result sets.
+    english_query = urllib.parse.quote("fantasy")
+    english_search = check(
+        "English-query search endpoint",
+        lambda: get_json(f"/api/v1/search/books?q={english_query}&page=1&page_size=10"),
+    )
+    assert isinstance(items(english_search), list), "English search response has an unexpected shape"
 
     candidates = [book for book in books + found if isinstance(book, dict) and book.get("id")]
     # Use a small catalogue for CI; choosing the largest book can make the live
