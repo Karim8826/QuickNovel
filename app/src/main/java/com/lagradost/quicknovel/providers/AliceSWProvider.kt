@@ -131,20 +131,47 @@ object AliceSWProvider : MainAPI() {
                     if (isNotEmpty()) append("\n")
                     append("Chapters: ").append(it)
                 }
+                book.string("last_chapter_at", "updated_at")?.let {
+                    if (isNotEmpty()) append("\n")
+                    append("Last updated: ").append(it.replace('T', ' ').take(16))
+                }
+                book.string("content_rating")?.let {
+                    if (isNotEmpty()) append("\n")
+                    append("Content rating: ").append(it)
+                }
             }.ifBlank { null }
-            tags = book.field("tags")?.takeIf { it.isArray }?.map { it.asText() }
+            val categoryName = book.field("category")?.string("name", "title")
+            val tagNames = book.field("tags")?.takeIf { it.isArray }?.mapNotNull { tag ->
+                if (tag.isTextual) tag.asText() else tag.string("name", "title", "label")
+            }.orEmpty()
+            tags = (listOfNotNull(categoryName) + tagNames).distinct().takeIf { it.isNotEmpty() }
+            book.field("view_count")?.takeIf { it.canConvertToInt() }?.let { views = it.asInt() }
             book.string("publish_status", "status")?.let { setStatus(it) }
         }
     }
 
     override suspend fun loadHtml(url: String): String {
-        val root = parseJson<JsonNode>(app.get(url).text)
+        val root = try {
+            parseJson<JsonNode>(app.get(url).text)
+        } catch (e: Exception) {
+            val message = e.message.orEmpty()
+            if (message.contains("401") || message.contains("Unauthorized", ignoreCase = true)) {
+                return "<p>🔒 AliceSW requires an account to read this chapter. Sign in on AliceSW first. Guest access is limited to the first three chapters per book.</p>"
+            }
+            throw ErrorLoadingException("Unable to load AliceSW chapter: $message")
+        }
+
         val data = root.get("data")?.takeUnless { it.isNull } ?: root
         if (data.get("can_read")?.asBoolean() == false) {
-            return "<p>This AliceSW chapter is locked or requires an AliceSW account. Sign in on AliceSW and unlock paid chapters there.</p>"
+            val paid = data.field("unlock_price", "price")?.takeIf { it.isNumber }?.asDouble()?.let { it > 0 } == true
+            return if (paid) {
+                "<p>🔒 This AliceSW chapter is locked or paid. Unlock it on AliceSW before reading it here.</p>"
+            } else {
+                "<p>🔒 AliceSW requires an account to read this chapter. Sign in on AliceSW first. Guest access is limited to the first three chapters per book.</p>"
+            }
         }
-        val content = data.string("content")
-            ?: throw ErrorLoadingException("AliceSW returned no chapter content. Chapters after the guest preview may require login.")
-        return content
+
+        return data.string("content")
+            ?: throw ErrorLoadingException("AliceSW returned no chapter content.")
     }
 }
