@@ -122,6 +122,18 @@ class LinkToEpubActivity : AppCompatActivity() {
                 }
             }
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    val pageUrl = url ?: return
+                    val host = runCatching { Uri.parse(pageUrl).host?.lowercase(Locale.ROOT) }.getOrNull()
+                    if (host == null || host !in ALLOWED_HOSTS) {
+                        view?.stopLoading()
+                        view?.removeJavascriptInterface("QuickNovelEpub")
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(pageUrl))) }
+                        finish()
+                    }
+                }
+
                 override fun shouldOverrideUrlLoading(
                     view: WebView?,
                     request: WebResourceRequest?
@@ -241,7 +253,7 @@ class LinkToEpubActivity : AppCompatActivity() {
                     .let { if (it.endsWith(".epub", true)) it else "$it.epub" }
                 if (!mimeType.contains("epub", true) &&
                     !mimeType.contains("zip", true) &&
-                    !safeName.endsWith(".epub", true)
+                    !filename.endsWith(".epub", true)
                 ) {
                     throw IllegalArgumentException("Converter did not return an EPUB file")
                 }
