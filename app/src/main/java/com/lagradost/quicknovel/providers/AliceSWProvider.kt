@@ -137,6 +137,8 @@ object AliceSWProvider : MainAPI() {
                         withTimeoutOrNull(25_000L) {
                             GoogleTranslateOnline.onlineTranslate(batch, "zh", "en") { _, _ -> }
                         }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
                         null
                     }
@@ -161,6 +163,8 @@ object AliceSWProvider : MainAPI() {
                                     TranslatorAgents.OFFLINE
                                 )
                             }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
                         } catch (_: Exception) {
                             null
                         }
@@ -218,6 +222,9 @@ object AliceSWProvider : MainAPI() {
         val stale = synchronized(catalogueCache) { catalogueCache[url]?.second }
         val json = try {
             parseJson<JsonNode>(app.get(url, headers = authHeaders(), timeout = 25).text)
+        } catch (cancelled: CancellationException) {
+            // Never turn a cancelled/stale screen request into a successful cache result.
+            throw cancelled
         } catch (error: Exception) {
             // A previously loaded page is better than a blank screen during a
             // temporary AliceSW outage or an unusually slow catalogue response.
@@ -472,6 +479,8 @@ object AliceSWProvider : MainAPI() {
         }
         val response = try {
             app.get("$mainUrl/api/v1/chapters/$chapterNo", headers = authHeaders()).text
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             val message = error.message.orEmpty()
             if (message.contains("401") || message.contains("Unauthorized", true)) {
@@ -501,6 +510,8 @@ object AliceSWProvider : MainAPI() {
     override suspend fun loadHtml(url: String): String {
         val root = try {
             parseJson<JsonNode>(app.get(url, headers = authHeaders()).text)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             val message = e.message.orEmpty()
             if (message.contains("401") || message.contains("Unauthorized", ignoreCase = true)) {
