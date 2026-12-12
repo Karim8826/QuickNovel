@@ -714,8 +714,9 @@ object ResultScreen {
                                     "Export EPUB",
                                     R.drawable.ic_baseline_public_24,
                                 ) {
-                                    activityContext.startActivity(
-                                        Intent(activityContext, com.lagradost.quicknovel.AliceSWExportActivity::class.java)
+                                    activity?.let { host ->
+                                        host.startActivity(
+                                        Intent(host, com.lagradost.quicknovel.AliceSWExportActivity::class.java)
                                             .putExtra(
                                                 com.lagradost.quicknovel.AliceSWExportActivity.EXTRA_BOOK_URL,
                                                 response.url
@@ -725,6 +726,7 @@ object ResultScreen {
                                                 response.name
                                             )
                                     )
+                                    }
                                 }
                             }
                             TextIcon(
