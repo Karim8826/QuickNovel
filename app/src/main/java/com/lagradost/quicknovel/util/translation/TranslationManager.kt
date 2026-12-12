@@ -11,6 +11,7 @@ import com.google.mlkit.nl.translate.TranslatorOptions
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.mvvm.logError
 import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ExecutionException
@@ -24,45 +25,42 @@ fun Translator?.closeQuietly() {
 }
 
 class TranslationManager {
-    private var translator: Translator? = null // MLKit Offline
+    private var translator: Translator? = null
     private var currentFrom: String? = null
     private var currentTo: String? = null
 
     suspend fun isModelDownloaded(source: String, target: String): Boolean = withContext(Dispatchers.IO) {
         try {
             val modelManager = RemoteModelManager.getInstance()
-            val sDownloaded = if (source == "en") true
-            else Tasks.await(modelManager.isModelDownloaded(
-                TranslateRemoteModel.Builder(source).build()
-            ))
-            val tDownloaded = if (target == "en") true
-            else Tasks.await(modelManager.isModelDownloaded(
-                TranslateRemoteModel.Builder(target).build()
-            ))
-            return@withContext sDownloaded && tDownloaded
+            val sDownloaded = if (source == "en") true else Tasks.await(
+                modelManager.isModelDownloaded(TranslateRemoteModel.Builder(source).build())
+            )
+            val tDownloaded = if (target == "en") true else Tasks.await(
+                modelManager.isModelDownloaded(TranslateRemoteModel.Builder(target).build())
+            )
+            sDownloaded && tDownloaded
         } catch (e: Exception) {
             logError(e)
-            return@withContext false
+            false
         }
     }
 
     suspend fun prepareModel(from: String, to: String, downloadIfNeeded: Boolean = true): Translator? {
         try {
-            if (translator != null && currentFrom == from && currentTo == to) {
-                return translator
-            }
-
+            if (translator != null && currentFrom == from && currentTo == to) return translator
             releaseOffline()
 
-            val sourceTag = TranslateLanguage.fromLanguageTag(from) ?: throw ErrorLoadingException("Language $from doesn't exist")
-            val targetTag = TranslateLanguage.fromLanguageTag(to) ?: throw ErrorLoadingException("Language $to doesn't exist")
+            val sourceTag = TranslateLanguage.fromLanguageTag(from)
+                ?: throw ErrorLoadingException("Language $from doesn't exist")
+            val targetTag = TranslateLanguage.fromLanguageTag(to)
+                ?: throw ErrorLoadingException("Language $to doesn't exist")
 
-            val options = TranslatorOptions.Builder()
-                .setSourceLanguage(sourceTag)
-                .setTargetLanguage(targetTag)
-                .build()
-
-            val client = Translation.getClient(options)
+            val client = Translation.getClient(
+                TranslatorOptions.Builder()
+                    .setSourceLanguage(sourceTag)
+                    .setTargetLanguage(targetTag)
+                    .build()
+            )
 
             if (downloadIfNeeded && !isModelDownloaded(from, to)) {
                 Tasks.await(client.downloadModelIfNeeded(DownloadConditions.Builder().build()))
@@ -89,12 +87,17 @@ class TranslationManager {
 
         return when (agent) {
             TranslatorAgents.ONLINE -> {
-                GoogleTranslateOnline.onlineTranslate(textList, from, to, progress)
+                try {
+                    GoogleTranslateOnline.onlineTranslate(textList, from, to, progress)
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    // Online translation is not dependable on all networks. Fall back
+                    // to ML Kit's on-device model instead of failing the reader.
+                    logError(error)
+                    offlineTranslate(textList, from, to, progress)
+                }
             }
-
-            TranslatorAgents.OFFLINE -> {
-                offlineTranslate(textList, from, to, progress)
-            }
+            TranslatorAgents.OFFLINE -> offlineTranslate(textList, from, to, progress)
         }
     }
 
@@ -104,15 +107,15 @@ class TranslationManager {
         to: String,
         progress: suspend (Int, Int) -> Unit
     ): List<String> {
-        val client = prepareModel(from, to) ?: throw Exception("Offline model not available")
+        val client = prepareModel(from, to)
+            ?: throw Exception("Offline $from to $to translation model could not be prepared")
         return textList.mapIndexed { index, text ->
             if (!TranslationsUtils.isTranslatable(text, false)) return@mapIndexed text
-            
             progress(index + 1, textList.size)
             try {
                 Tasks.await(client.translate(TranslationsUtils.sanitize(text)))
-            } catch (t: ExecutionException) {
-                throw t.cause ?: t
+            } catch (error: ExecutionException) {
+                throw error.cause ?: error
             }
         }
     }
@@ -124,7 +127,5 @@ class TranslationManager {
         currentTo = null
     }
 
-    fun release() {
-        releaseOffline()
-    }
+    fun release() = releaseOffline()
 }
