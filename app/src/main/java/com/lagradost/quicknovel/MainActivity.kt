@@ -97,8 +97,10 @@ class MainActivity : AppCompatActivity() {
         fun appContext(): Context? = applicationContextRef ?: mainActivity?.applicationContext
 
         /** Import a generated EPUB using the same path as user-selected EPUB files. */
-        fun importEpubFile(uri: Uri) {
-            mainActivity?.importUri(uri)
+        fun importEpubFile(uri: Uri): Boolean {
+            val host = mainActivity ?: return false
+            host.importUri(uri)
+            return true
         }
 
         fun loadPreviewPage(searchResponse: SearchResponse) {
