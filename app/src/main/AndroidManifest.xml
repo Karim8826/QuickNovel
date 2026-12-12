@@ -250,6 +250,7 @@
 
         <activity
             android:name=".LinkToEpubActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:exported="false" />
 
         <activity
