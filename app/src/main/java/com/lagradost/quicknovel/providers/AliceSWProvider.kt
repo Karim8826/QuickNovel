@@ -101,7 +101,7 @@ object AliceSWProvider : MainAPI() {
             ?: throw ErrorLoadingException("AliceSW did not return a book title")
 
         val chaptersRoot = parseJson<JsonNode>(
-            app.get("$mainUrl/api/v1/books/$id/chapters").text
+            app.get("$mainUrl/api/v1/books/$id/chapters", timeout = 180).text
         )
         val chapterData = chaptersRoot.field("data") ?: chaptersRoot
         val chapterNodes = when {
