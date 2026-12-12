@@ -725,6 +725,7 @@ object ResultScreen {
                                             )
                                     )
                                 }
+                            }
                             TextIcon(
                                 stringResource(R.string.result_share),
                                 R.drawable.ic_outline_share_24,
