@@ -36,3 +36,12 @@ jobs:
         with:
           name: quicknovel-alicesw-debug
           path: app/build/outputs/apk/debug/*.apk
+
+  live-api-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Test AliceSW live API
+        run: python3 scripts/alicesw_api_smoke.py
