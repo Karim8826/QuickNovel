@@ -1,9 +1,10 @@
 // https://developer.android.com/build#settings-file
 pluginManagement {
     repositories {
-        gradlePluginPortal()
+        // Resolve Android Gradle Plugin directly from Google's Maven repository.
         google()
         mavenCentral()
+        gradlePluginPortal()
     }
 }
 
