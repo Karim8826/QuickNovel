@@ -268,12 +268,28 @@ class AliceSWExportActivity : AppCompatActivity() {
     private fun chapterXhtml(title: String, html: String, language: String): String {
         val document = Jsoup.parseBodyFragment(html)
         document.select("script,style,iframe,form,button,input,textarea,select,noscript,ins,svg,canvas,video,audio").remove()
+        document.select("[href], [src], [xlink\\:href]").forEach { element ->
+            listOf("href", "src", "xlink:href").forEach { attribute ->
+                val value = element.attr(attribute)
+                val normalized = value.lowercase(Locale.ROOT).replace(Regex("[\\u0000-\\u0020]+"), "")
+                if (normalized.startsWith("javascript:") ||
+                    normalized.startsWith("vbscript:") ||
+                    normalized.startsWith("file:") ||
+                    normalized.startsWith("data:text/html")
+                ) element.removeAttr(attribute)
+            }
+        }
         document.select("*").forEach { element ->
             element.attributes().asList().forEach { attribute ->
                 val name = attribute.key.lowercase(Locale.ROOT)
                 if (name.startsWith("on") || name.startsWith("data-") ||
-                    name.startsWith("aria-") || name == "contenteditable" ||
-                    name == "srcset" || name == "srcdoc"
+                    name.startsWith("aria-") || name.startsWith("x-") ||
+                    name.startsWith("v-") || name.startsWith("ng-") ||
+                    name.startsWith("@") || name.startsWith(":") ||
+                    name == "contenteditable" || name == "srcset" ||
+                    name == "srcdoc" || name == "itemscope" ||
+                    name == "itemprop" || name == "itemtype" ||
+                    name == "itemid" || name == "itemref" || name == "role"
                 ) element.removeAttr(attribute.key)
             }
         }
