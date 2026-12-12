@@ -37,7 +37,18 @@ jobs:
           yes | sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
           ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
       - name: Build debug APK
-        run: ./gradlew --no-daemon --refresh-dependencies assembleDebug
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --refresh-dependencies assembleDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Gradle build attempt $attempt failed; retrying after dependency repositories settle."
+              sleep 20
+            fi
+          done
+          exit 1
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
