@@ -71,7 +71,7 @@ def main():
     assert found, "search returned no books"
 
     candidates = [book for book in books + found if isinstance(book, dict) and book.get("id")]
-    candidates.sort(key=lambda book: int(book.get("chapter_count") or 10**9))
+    candidates.sort(key=lambda book: int(book.get("chapter_count") or 0), reverse=True)
     book = candidates[0]
     book_id = book["id"]
 
