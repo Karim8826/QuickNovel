@@ -124,7 +124,8 @@ object AliceSWAuth {
         runCatching { prefs(context).getString(ACCESS, null) }.getOrNull()
 
     suspend fun freshAuthorization(context: Context): String? {
-        val token = authorization(context) ?: return null
+        val token = authorization(context)
+        if (token == null) return refresh(context)
         val parts = token.split('.')
         val expiry = runCatching {
             val payload = android.util.Base64.decode(
