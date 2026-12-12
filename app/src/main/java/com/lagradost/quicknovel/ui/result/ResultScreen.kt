@@ -708,6 +708,14 @@ object ResultScreen {
                             ) {
                                 openInBrowser(response.url)
                             }
+                            if (response.apiName == "AliceSW") {
+                                TextIcon(
+                                    "LinkToEpub",
+                                    R.drawable.ic_baseline_public_24,
+                                ) {
+                                    openInBrowser("https://linktoepub.com/")
+                                }
+                            }
                             TextIcon(
                                 stringResource(R.string.result_share),
                                 R.drawable.ic_outline_share_24,
