@@ -9,7 +9,6 @@ import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.StreamResponse
-import com.lagradost.quicknovel.providers.AliceSWProvider
 import com.lagradost.quicknovel.providers.AllNovelProvider
 import com.lagradost.quicknovel.providers.AnnasArchive
 import com.lagradost.quicknovel.providers.ArNoProvider
@@ -79,8 +78,7 @@ class Apis {
     companion object {
         val apis: List<MainAPI> = arrayOf(
             //AllProvider(),
-            AliceSWProvider,
-            AllNovelProvider
+            AllNovelProvider,
             AnnasArchive,
             ArNoProvider,
             AsianNovelProvider,
