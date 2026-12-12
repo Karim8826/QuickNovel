@@ -480,6 +480,7 @@ object ResultScreen {
     fun ResultScreenImpl(
         padding: PaddingValues, state: ResultState, onAction: (ResultPageAction) -> Unit
     ) {
+        val activityContext = LocalContext.current
         if (state.dialog != null) {
             ResultScreenDialog(state.dialog, onAction)
         }
