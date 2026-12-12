@@ -14,6 +14,8 @@ import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.util.AppUtils.parseJson
 import com.lagradost.quicknovel.util.translation.GoogleTranslateOnline
+import com.lagradost.quicknovel.util.translation.TranslationManager
+import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
@@ -53,6 +55,7 @@ object AliceSWProvider : MainAPI() {
     )
 
     private val translationMutex = Mutex()
+    private val metadataOfflineTranslator = TranslationManager()
     private val translationCache = LinkedHashMap<String, String>(512, 0.75f, true)
     private val searchTranslationMutex = Mutex()
     private val searchTranslationCache = LinkedHashMap<String, String>(64, 0.75f, true)
@@ -128,22 +131,54 @@ object AliceSWProvider : MainAPI() {
             if (missing.isNotEmpty()) {
                 // Keep translation requests small; very large chapter lists can exceed
                 // translation-service URL/body limits when sent as one batch.
-                missing.chunked(80).forEach { batch ->
-                    try {
-                        val translated = withTimeoutOrNull(5_000L) {
+                missing.chunked(30).forEach { batch ->
+                    val translated = try {
+                        withTimeoutOrNull(25_000L) {
                             GoogleTranslateOnline.onlineTranslate(batch, "zh", "en") { _, _ -> }
                         }
-                        batch.forEachIndexed { index, original ->
-                            val result = translated?.getOrNull(index)?.takeIf { it.isNotBlank() }
-                            if (result != null) {
-                                translationCache[original] = result
-                                while (translationCache.size > 4096) {
-                                    translationCache.remove(translationCache.entries.iterator().next().key)
-                                }
+                    } catch (_: Exception) {
+                        null
+                    }
+
+                    val results = MutableList(batch.size) { index ->
+                        translated?.getOrNull(index).orEmpty()
+                    }
+                    val unresolved = batch.indices.filter { index ->
+                        results[index].isBlank() ||
+                            results[index].any { it in '\\u4E00'..'\\u9FFF' }
+                    }
+
+                    // If Google blocks this network, use ML Kit's on-device Chinese
+                    // to English model. Its first use may download the language pack.
+                    if (unresolved.isNotEmpty()) {
+                        val offline = try {
+                            withTimeoutOrNull(90_000L) {
+                                metadataOfflineTranslator.translate(
+                                    unresolved.map { batch[it] },
+                                    "zh",
+                                    "en",
+                                    TranslatorAgents.OFFLINE
+                                )
+                            }
+                        } catch (_: Exception) {
+                            null
+                        }
+                        unresolved.forEachIndexed { index, batchIndex ->
+                            results[batchIndex] = offline?.getOrNull(index).orEmpty()
+                        }
+                    }
+
+                    batch.forEachIndexed { index, original ->
+                        val result = results[index].takeIf { translated ->
+                            translated.isNotBlank() &&
+                                translated.none { it in '\\u4E00'..'\\u9FFF' }
+                        }
+                        if (result != null) {
+                            translationCache[original] = result
+                            while (translationCache.size > 4096) {
+                                translationCache.remove(translationCache.entries.iterator().next().key)
                             }
                         }
-                    } catch (_: Exception) {
-                        // Keep original values for this batch if translation is unavailable.
                     }
                 }
             }
