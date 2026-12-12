@@ -21,6 +21,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import java.util.zip.ZipFile
 
 /**
  * In-app LinkToEpub hand-off for AliceSW novels.
@@ -293,6 +294,13 @@ class LinkToEpubActivity : AppCompatActivity() {
                 }
                 if (signature[0] != 0x50.toByte() || signature[1] != 0x4b.toByte()) {
                     throw IllegalArgumentException("Downloaded file is not a valid EPUB archive")
+                }
+                ZipFile(file).use { archive ->
+                    if (archive.getEntry("mimetype") == null ||
+                        archive.getEntry("META-INF/container.xml") == null
+                    ) {
+                        throw IllegalArgumentException("Downloaded ZIP is missing required EPUB structure")
+                    }
                 }
                 transferFile = null
                 expectedBytes = 0L
