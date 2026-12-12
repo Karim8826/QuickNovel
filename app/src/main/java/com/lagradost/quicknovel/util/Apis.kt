@@ -80,7 +80,7 @@ class Apis {
         val apis: List<MainAPI> = arrayOf(
             //AllProvider(),
             AliceSWProvider,
-            AllNovelProvider
+            AllNovelProvider,
             AnnasArchive,
             ArNoProvider,
             AsianNovelProvider,
