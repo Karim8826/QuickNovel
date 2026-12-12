@@ -110,10 +110,12 @@ class AliceSWExportActivity : AppCompatActivity() {
                 status.text = "Found ${book.chapters.size} chapters. Downloading chapter text…"
 
                 val epub = writeEpub(book) { completed, total, chapterTitle ->
-                    runOnUiThread {
-                        progress.max = total
-                        progress.progress = completed
-                        status.text = "Downloading $completed / $total\n$chapterTitle"
+                    if (completed == 1 || completed == total || completed % maxOf(1, total / 100) == 0) {
+                        runOnUiThread {
+                            progress.max = total
+                            progress.progress = completed
+                            status.text = "Downloading $completed / $total\n$chapterTitle"
+                        }
                     }
                 }
                 status.text = "Validating EPUB…"
@@ -321,7 +323,7 @@ class AliceSWExportActivity : AppCompatActivity() {
         return """<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="BookId" xml:lang="en">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-<dc:identifier id="BookId">$uid</dc:identifier><dc:title>${xmlEscape(book.title)}</dc:title>$author<dc:language>en</dc:language>$description
+<dc:identifier id="BookId">urn:uuid:$uid</dc:identifier><dc:title>${xmlEscape(book.title)}</dc:title>$author<dc:language>en</dc:language>$description
 <meta property="dcterms:modified">$modified</meta>
 </metadata><manifest>$manifest</manifest><spine>$spine</spine></package>"""
     }
