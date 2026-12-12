@@ -93,6 +93,8 @@ class MainActivity : AppCompatActivity() {
                 _mainActivity = WeakReference(value)
             }
 
+        fun appContext(): Context? = mainActivity?.applicationContext
+
         fun loadPreviewPage(searchResponse: SearchResponse) {
             mainActivity?.loadPopup(searchResponse.url, searchResponse.apiName)
         }
