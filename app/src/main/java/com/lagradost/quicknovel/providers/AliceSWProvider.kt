@@ -16,6 +16,7 @@ import com.lagradost.quicknovel.util.AppUtils.parseJson
 import com.lagradost.quicknovel.util.translation.GoogleTranslateOnline
 import com.lagradost.quicknovel.util.translation.TranslationManager
 import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
@@ -255,6 +256,8 @@ object AliceSWProvider : MainAPI() {
                     GoogleTranslateOnline.onlineTranslate(listOf(normalized), "en", "zh") { _, _ -> }
                         ?.firstOrNull()?.takeIf { it.isNotBlank() && it != normalized }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 null
             }
@@ -281,7 +284,15 @@ object AliceSWProvider : MainAPI() {
         val queries = listOfNotNull(original, translated).distinct()
         val resultSets = coroutineScope {
             queries.map { candidate ->
-                async { runCatching { getBooks(searchUrl(candidate)) }.getOrDefault(emptyList()) }
+                async {
+                    try {
+                        getBooks(searchUrl(candidate))
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
             }.map { it.await() }
         }
 
