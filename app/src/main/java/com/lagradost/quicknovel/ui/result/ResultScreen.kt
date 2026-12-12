@@ -716,7 +716,6 @@ object ResultScreen {
                                     val bookId = Regex("/api/v1/books/(\\d+)").find(response.url)
                                         ?.groupValues?.get(1)
                                     if (bookId != null) {
-                                        val context = LocalContext.current
                                         context.startActivity(
                                             Intent(context, com.lagradost.quicknovel.LinkToEpubActivity::class.java)
                                                 .putExtra(
@@ -1499,6 +1498,7 @@ object ResultScreen {
         innerListState: LazyListState,
     ) {
         val expanded = rememberSaveable { mutableStateOf(false) }
+        val context = LocalContext.current
         val response = state.response ?: return
 
         LazyColumn(state = innerListState) {
