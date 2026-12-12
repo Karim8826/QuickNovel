@@ -16,7 +16,17 @@ import com.lagradost.quicknovel.util.AppUtils.parseJson
 import com.lagradost.quicknovel.util.translation.GoogleTranslateOnline
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.delay
 import java.net.URLEncoder
+
+
+data class AliceSWExportChapter(val title: String, val url: String)
+data class AliceSWExportBook(
+    val title: String,
+    val author: String?,
+    val description: String?,
+    val chapters: List<AliceSWExportChapter>
+)
 
 /**
  * AliceSW's current Next.js API provider.
@@ -227,6 +237,90 @@ object AliceSWProvider : MainAPI() {
             book.field("view_count")?.takeIf { it.canConvertToInt() }?.let { views = it.asInt() }
             book.string("publish_status", "status")?.let { setStatus(it) }
         }
+    }
+
+
+    /**
+     * Load the current API metadata and full chapter list for an EPUB export.
+     * This deliberately uses the live API, not the retired www.alicesw.com HTML routes.
+     */
+    suspend fun loadExportBook(bookUrl: String): AliceSWExportBook {
+        val id = Regex("/books/(\\\\d+)").find(bookUrl)?.groupValues?.get(1)
+            ?: bookUrl.trimEnd('/').substringAfterLast('/').takeIf { it.all(Char::isDigit) }
+            ?: throw ErrorLoadingException("Invalid AliceSW book URL")
+
+        val root = parseJson<JsonNode>(
+            app.get("$mainUrl/api/v1/books/$id", headers = authHeaders()).text
+        )
+        val book = root.get("data")?.takeUnless { it.isNull } ?: root
+        val originalTitle = book.string("title", "name")
+            ?: throw ErrorLoadingException("AliceSW did not return a book title")
+        val chaptersRoot = parseJson<JsonNode>(
+            app.get("$mainUrl/api/v1/books/$id/chapters", headers = authHeaders(), timeout = 240).text
+        )
+        val chapterData = chaptersRoot.field("data") ?: chaptersRoot
+        val chapterNodes = when {
+            chapterData.isArray -> chapterData.toList()
+            chapterData.isObject -> chapterData.field("items", "chapters")?.takeIf { it.isArray }?.toList().orEmpty()
+            else -> emptyList()
+        }
+        if (chapterNodes.isEmpty()) throw ErrorLoadingException("AliceSW returned an empty chapter catalogue")
+
+        val originalAuthor = book.string("original_author", "author_name", "pen_name", "author")
+        val originalDescription = book.string("synopsis", "description", "intro")
+        val originalTitles = chapterNodes.mapNotNull { it.string("display_title", "title", "name") }
+        val translations = translateMetadata(listOfNotNull(originalTitle, originalAuthor, originalDescription) + originalTitles)
+
+        val chapters = chapterNodes.mapNotNull { chapter ->
+            val chapterNo = chapter.string("chapter_no", "chapter_number", "id") ?: return@mapNotNull null
+            val sourceTitle = chapter.string("display_title", "title", "name") ?: "Chapter $chapterNo"
+            AliceSWExportChapter(
+                title = translated(sourceTitle, translations) ?: sourceTitle,
+                url = "$mainUrl/api/v1/chapters/$chapterNo"
+            )
+        }
+        if (chapters.isEmpty()) throw ErrorLoadingException("AliceSW chapter catalogue contained no usable chapter IDs")
+
+        return AliceSWExportBook(
+            title = translated(originalTitle, translations) ?: originalTitle,
+            author = translated(originalAuthor, translations),
+            description = translated(originalDescription, translations),
+            chapters = chapters
+        )
+    }
+
+    private val exportRequestMutex = Mutex()
+    private var lastExportRequestAt = 0L
+
+    /** Fetch chapter prose for EPUB export; locked/guest-limited chapters fail instead of exporting placeholders. */
+    suspend fun loadExportChapter(chapterUrl: String): String {
+        val chapterNo = Regex("^" + Regex.escape("$mainUrl/api/v1/chapters/") + "([A-Za-z0-9_-]+)$")
+            .find(chapterUrl)?.groupValues?.get(1)
+            ?: throw ErrorLoadingException("Invalid AliceSW chapter URL")
+
+        val response = exportRequestMutex.withLock {
+            val waitMs = 350L - (System.currentTimeMillis() - lastExportRequestAt)
+            if (waitMs > 0L) delay(waitMs)
+            lastExportRequestAt = System.currentTimeMillis()
+            app.get("$mainUrl/api/v1/chapters/$chapterNo", headers = authHeaders()).text
+        }
+        val root = parseJson<JsonNode>(response)
+        val errorCode = root.string("code", "error_code").orEmpty()
+        if (errorCode.contains("LOGIN", true) || errorCode.contains("UNAUTH", true) ||
+            errorCode.contains("GUEST", true) || errorCode == "401"
+        ) {
+            throw ErrorLoadingException("AliceSW requires a signed-in account to export all chapters. Sign in in QuickNovel's AliceSW settings and retry.")
+        }
+        val data = root.get("data")?.takeUnless { it.isNull } ?: root
+        if (data.get("can_read")?.asBoolean() == false) {
+            val paid = data.field("unlock_price", "price")?.takeIf { it.isNumber }?.asDouble()?.let { it > 0 } == true
+            throw ErrorLoadingException(
+                if (paid) "Chapter $chapterNo is locked or paid. Unlock it on AliceSW before exporting."
+                else "AliceSW denied chapter $chapterNo. Sign in again and retry."
+            )
+        }
+        return data.string("content")
+            ?: throw ErrorLoadingException("AliceSW returned no content for chapter $chapterNo")
     }
 
     override suspend fun loadHtml(url: String): String {
