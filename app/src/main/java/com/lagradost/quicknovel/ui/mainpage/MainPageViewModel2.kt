@@ -26,7 +26,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.util.concurrent.CancellationException
 
@@ -124,7 +123,7 @@ class MainPageViewModel2(
         }
     }
 
-    private val expandMutex = Mutex()
+    private val filterQuery = SingleActiveQuery(Dispatchers.IO)
 
     init {
         viewModelScope.launch {
@@ -132,66 +131,49 @@ class MainPageViewModel2(
         }
     }
 
-    suspend fun expand() = withContext(Dispatchers.IO) {
+    suspend fun expand() = filterQuery.launch {
         val from = state.value.filter.query
         val fromList = state.value.filter.items
 
-        try {
-            expandMutex.lock()
-            if (from != state.value.filter.query) return@withContext
+        val mainCategory = api.mainCategories.getOrNull(from.category)
+        val tag = api.tags.getOrNull(from.tag)
+        val orderBy = api.orderBys.getOrNull(from.orderBy)
+        updateState {
+            copy(
+                filterVisual = FilterQueryVisual(
+                    category = mainCategory?.first, tag = tag?.first, orderBy = orderBy?.first
+                ),
+                filter = filter.copy(loading = true, error = null)
+            )
+        }
 
-            val mainCategory = api.mainCategories.getOrNull(from.category)
-            val tag = api.tags.getOrNull(from.tag)
-            val orderBy = api.orderBys.getOrNull(from.orderBy)
+        val nextPage = from.page + 1
+        api.loadMainPageResult(
+            page = nextPage,
+            mainCategory = mainCategory?.second,
+            tag = tag?.second,
+            orderBy = orderBy?.second
+        ).onFailure { error ->
+            if (error is CancellationException) return@launch
             updateState {
-                copy(
-                    filterVisual = FilterQueryVisual(
-                        category = mainCategory?.first, tag = tag?.first, orderBy = orderBy?.first
-                    ), filter = filter.copy(
-                        loading = true,
+                if (filter.query != from) this
+                else copy(filter = filter.copy(loading = false, error = error))
+            }
+            postEffect { MainPageEffect.ErrorLoading(error = error) }
+        }.onSuccess { response ->
+            updateState {
+                // Drop stale responses after a category/sort change.
+                if (filter.query != from) this
+                else copy(
+                    filter = filter.copy(
+                        loading = false,
+                        error = null,
+                        items = fromList.addingAll(response.list),
+                        query = from.copy(page = nextPage),
+                        url = response.url
                     )
                 )
             }
-
-            val nextPage = from.page + 1
-            api.loadMainPageResult(
-                page = nextPage,
-                mainCategory = mainCategory?.second,
-                tag = tag?.second,
-                orderBy = orderBy?.second
-            ).onFailure { error ->
-                if (error is CancellationException) {
-                    return@withContext
-                }
-                updateState {
-                    copy(filter = filter.copy(loading = false, error = error))
-                }
-                postEffect {
-                    MainPageEffect.ErrorLoading(error = error)
-                }
-            }.onSuccess { response ->
-                val newList = fromList.addingAll(response.list)
-                updateState {
-                    // Outdated query, drop it
-                    if (this.filter.query != from) {
-                        return@updateState copy(filter = filter.copy(loading = false))
-                    }
-                    copy(
-                        filter = filter.copy(
-                            loading = false,
-                            error = null,
-                            items = newList,
-                            query = from.copy(page = nextPage),
-                            url = response.url
-                        )
-                    )
-                }
-            }
-        } finally {
-            updateState {
-                copy(filter = filter.copy(loading = false))
-            }
-            expandMutex.unlock()
         }
     }
 
