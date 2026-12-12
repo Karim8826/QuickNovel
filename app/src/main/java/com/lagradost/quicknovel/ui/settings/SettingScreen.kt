@@ -683,7 +683,7 @@ private fun AliceSWLoginPreference() {
     TextPreferenceWidget(
         title = "AliceSW account",
         subtitle = if (loggedIn) "Signed in. Tap to manage your account." else "Sign in to read chapters beyond guest access.",
-        icon = painterResource(R.drawable.account_circle_24px),
+        icon = painterResource(R.drawable.extension_24px),
         onPreferenceClick = {
             message = ""
             showDialog = true
