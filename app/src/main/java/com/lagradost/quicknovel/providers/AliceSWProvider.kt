@@ -110,14 +110,23 @@ object AliceSWProvider : MainAPI() {
         return translationMutex.withLock {
             val missing = chinese.filterNot { translationCache.containsKey(it) }
             if (missing.isNotEmpty()) {
-                try {
-                    val translated = GoogleTranslateOnline.onlineTranslate(missing, "zh", "en") { _, _ -> }
-                    missing.forEachIndexed { index, original ->
-                        val result = translated.getOrNull(index)?.takeIf { it.isNotBlank() }
-                        if (result != null) translationCache[original] = result
+                // Keep translation requests small; very large chapter lists can exceed
+                // translation-service URL/body limits when sent as one batch.
+                missing.chunked(80).forEach { batch ->
+                    try {
+                        val translated = GoogleTranslateOnline.onlineTranslate(batch, "zh", "en") { _, _ -> }
+                        batch.forEachIndexed { index, original ->
+                            val result = translated.getOrNull(index)?.takeIf { it.isNotBlank() }
+                            if (result != null) {
+                                translationCache[original] = result
+                                while (translationCache.size > 4096) {
+                                    translationCache.remove(translationCache.entries.iterator().next().key)
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {
+                        // Keep original values for this batch if translation is unavailable.
                     }
-                } catch (_: Exception) {
-                    // Keep original values if Google Translate is temporarily unavailable.
                 }
             }
             chinese.mapNotNull { original ->
