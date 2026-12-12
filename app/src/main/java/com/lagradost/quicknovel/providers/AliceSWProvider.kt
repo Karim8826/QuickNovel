@@ -307,19 +307,22 @@ object AliceSWProvider : MainAPI() {
             .find(chapterUrl)?.groupValues?.get(1)
             ?: throw ErrorLoadingException("Invalid AliceSW chapter URL")
 
-        val response = exportRequestMutex.withLock {
+        // Reserve request start times under the mutex, but do not hold the lock
+        // during network I/O. This preserves the API pacing while allowing the
+        // exporter's two workers to overlap slow chapter responses.
+        exportRequestMutex.withLock {
             val waitMs = 350L - (System.currentTimeMillis() - lastExportRequestAt)
             if (waitMs > 0L) delay(waitMs)
             lastExportRequestAt = System.currentTimeMillis()
-            try {
-                app.get("$mainUrl/api/v1/chapters/$chapterNo", headers = authHeaders()).text
-            } catch (error: Exception) {
-                val message = error.message.orEmpty()
-                if (message.contains("401") || message.contains("Unauthorized", true)) {
-                    throw ErrorLoadingException("AliceSW requires a signed-in account to export all chapters. Sign in in QuickNovel's AliceSW settings and retry.")
-                }
-                throw ErrorLoadingException("Could not fetch AliceSW chapter $chapterNo: $message")
+        }
+        val response = try {
+            app.get("$mainUrl/api/v1/chapters/$chapterNo", headers = authHeaders()).text
+        } catch (error: Exception) {
+            val message = error.message.orEmpty()
+            if (message.contains("401") || message.contains("Unauthorized", true)) {
+                throw ErrorLoadingException("AliceSW requires a signed-in account to export all chapters. Sign in in QuickNovel's AliceSW settings and retry.")
             }
+            throw ErrorLoadingException("Could not fetch AliceSW chapter $chapterNo: $message")
         }
         val root = parseJson<JsonNode>(response)
         val errorCode = root.string("code", "error_code").orEmpty()
