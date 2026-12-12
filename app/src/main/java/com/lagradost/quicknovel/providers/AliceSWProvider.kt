@@ -17,6 +17,7 @@ import com.lagradost.quicknovel.util.translation.GoogleTranslateOnline
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
 
 
@@ -87,8 +88,7 @@ object AliceSWProvider : MainAPI() {
         return list.toList()
     }
 
-    private fun bookId(item: JsonNode): String? =
-        item.string("id", "book_id", "book_no", "no")
+    /** Public HTML route used by the AliceSW website; API URLs must never be opened in a browser. */\n    fun publicBookUrl(apiOrBookUrl: String): String? {\n        val id = Regex("/books/(\\\\d+)").find(apiOrBookUrl)?.groupValues?.get(1)\n            ?: Regex("/novel/(\\\\d+)\\\\.html").find(apiOrBookUrl)?.groupValues?.get(1)\n            ?: return null\n        return "$mainUrl/novel/$id.html"\n    }\n\n    private fun bookId(item: JsonNode): String? =\n        item.string("id", "book_id", "book_no", "no")
 
     private fun tagStrings(item: JsonNode): List<String> =
         item.field("tags")?.takeIf { it.isArray }?.mapNotNull { tag ->
@@ -115,8 +115,7 @@ object AliceSWProvider : MainAPI() {
                 // translation-service URL/body limits when sent as one batch.
                 missing.chunked(80).forEach { batch ->
                     try {
-                        val translated = GoogleTranslateOnline.onlineTranslate(batch, "zh", "en") { _, _ -> }
-                        batch.forEachIndexed { index, original ->
+                        val translated = withTimeoutOrNull(5_000L) {\n                            GoogleTranslateOnline.onlineTranslate(batch, "zh", "en") { _, _ -> }\n                        }\n                        batch.forEachIndexed { index, original ->
                             val result = translated.getOrNull(index)?.takeIf { it.isNotBlank() }
                             if (result != null) {
                                 translationCache[original] = result
@@ -153,8 +152,7 @@ object AliceSWProvider : MainAPI() {
     private suspend fun getBooks(url: String): List<SearchResponse> {
         val json = parseJson<JsonNode>(app.get(url, headers = authHeaders()).text)
         val items = json.listFromResponse()
-        val translations = translateMetadata(items.flatMap(::metadataStrings))
-        return items.mapNotNull { toSearch(it, translations) }
+        // Catalogue cards only need an English title. Translating synopsis, tags and\n        // latest-chapter text for every result made each page wait on dozens of\n        // unnecessary translation strings. Full metadata is translated on book open.\n        val translations = translateMetadata(items.mapNotNull { it.string("title", "name") })\n        return items.mapNotNull { toSearch(it, translations) }
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
