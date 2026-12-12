@@ -189,7 +189,11 @@ object AliceSWProvider : MainAPI() {
     }
 
     private fun translated(value: String?, translations: Map<String, String>): String? =
-        value?.let { translations[it] ?: it }
+        value?.let { source ->
+            (translations[source] ?: source).takeUnless { result ->
+                result.any { it in '\\u4E00'..'\\u9FFF' }
+            }
+        }
 
     private fun toSearch(item: JsonNode, translations: Map<String, String>): SearchResponse? {
         val id = bookId(item) ?: return null
@@ -198,7 +202,7 @@ object AliceSWProvider : MainAPI() {
             posterUrl = item.string("cover_url", "cover", "coverUrl")?.let { fixUrl(it) }
             synopsis = translated(item.string("synopsis", "description", "intro"), translations)
             latestChapter = translated(item.string("last_chapter_title", "last_chapter"), translations)
-            tags = tagStrings(item).map { translations[it] ?: it }.takeIf { it.isNotEmpty() }
+            tags = tagStrings(item).mapNotNull { translated(it, translations) }.takeIf { it.isNotEmpty() }
         }
     }
 
@@ -335,7 +339,8 @@ object AliceSWProvider : MainAPI() {
                 originalTags + originalChapterTitles
         )
 
-        val title = translated(originalTitle, translations) ?: originalTitle
+        val title = translated(originalTitle, translations)
+            ?: throw ErrorLoadingException("AliceSW title translation failed. Check your connection and retry.")
         val chapters = chapterNodes.mapNotNull { chapter ->
             val chapterNo = chapter.string("chapter_no", "chapter_number", "id") ?: return@mapNotNull null
             val chapterTitle = translated(
@@ -367,7 +372,7 @@ object AliceSWProvider : MainAPI() {
                     append("Content rating: ").append(translations[it] ?: it)
                 }
             }.ifBlank { null }
-            val tagNames = originalTags.map { translations[it] ?: it }
+            val tagNames = originalTags.mapNotNull { translated(it, translations) }
             tags = (listOfNotNull(translated(originalCategory, translations)) + tagNames)
                 .distinct().takeIf { it.isNotEmpty() }
             book.field("view_count")?.takeIf { it.canConvertToInt() }?.let { views = it.asInt() }
@@ -411,14 +416,15 @@ object AliceSWProvider : MainAPI() {
             val chapterNo = chapter.string("chapter_no", "chapter_number", "id") ?: return@mapNotNull null
             val sourceTitle = chapter.string("display_title", "title", "name") ?: "Chapter $chapterNo"
             AliceSWExportChapter(
-                title = translated(sourceTitle, translations) ?: sourceTitle,
+                title = translated(sourceTitle, translations) ?: "Chapter $chapterNo",
                 url = "$mainUrl/api/v1/chapters/$chapterNo"
             )
         }
         if (chapters.isEmpty()) throw ErrorLoadingException("AliceSW chapter catalogue contained no usable chapter IDs")
 
         return AliceSWExportBook(
-            title = translated(originalTitle, translations) ?: originalTitle,
+            title = translated(originalTitle, translations)
+                ?: throw ErrorLoadingException("AliceSW title translation failed. Check your connection and retry."),
             author = translated(originalAuthor, translations),
             description = translated(originalDescription, translations),
             chapters = chapters,
