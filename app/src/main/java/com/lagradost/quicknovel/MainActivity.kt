@@ -87,13 +87,14 @@ import com.lagradost.cloudstream4.AppSettings
 class MainActivity : AppCompatActivity() {
     companion object {
         private var _mainActivity: WeakReference<MainActivity>? = null
+        @Volatile private var applicationContextRef: Context? = null
         private var mainActivity
             get() = _mainActivity?.get()
             private set(value) {
                 _mainActivity = WeakReference(value)
             }
 
-        fun appContext(): Context? = mainActivity?.applicationContext
+        fun appContext(): Context? = applicationContextRef ?: mainActivity?.applicationContext
 
         fun loadPreviewPage(searchResponse: SearchResponse) {
             mainActivity?.loadPopup(searchResponse.url, searchResponse.apiName)
@@ -563,6 +564,7 @@ class MainActivity : AppCompatActivity() {
 
     var binding: ActivityMainBinding? = null
     override fun onCreate(savedInstanceState: Bundle?) {
+        applicationContextRef = applicationContext
         mainActivity = this
 
         BookState.setup(this)
