@@ -716,8 +716,8 @@ object ResultScreen {
                                     val bookId = Regex("/api/v1/books/(\\d+)").find(response.url)
                                         ?.groupValues?.get(1)
                                     if (bookId != null) {
-                                        context.startActivity(
-                                            Intent(context, com.lagradost.quicknovel.LinkToEpubActivity::class.java)
+                                        activityContext.startActivity(
+                                            Intent(activityContext, com.lagradost.quicknovel.LinkToEpubActivity::class.java)
                                                 .putExtra(
                                                     com.lagradost.quicknovel.LinkToEpubActivity.EXTRA_NOVEL_URL,
                                                     "https://www.alicesw.com/novel/$bookId.html"
@@ -1498,7 +1498,7 @@ object ResultScreen {
         innerListState: LazyListState,
     ) {
         val expanded = rememberSaveable { mutableStateOf(false) }
-        val context = LocalContext.current
+        val activityContext = LocalContext.current
         val response = state.response ?: return
 
         LazyColumn(state = innerListState) {
