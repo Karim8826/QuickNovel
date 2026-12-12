@@ -77,7 +77,7 @@ import com.lagradost.quicknovel.util.Coroutines.ioSafe
 
 class Apis {
     companion object {
-        val apis: List<MainAPI> = arrayOf(
+        val apis: List<MainAPI> = listOf(
             //AllProvider(),
             AliceSWProvider,
             AllNovelProvider,
