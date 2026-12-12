@@ -136,8 +136,9 @@ class LinkToEpubActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull()
-                    if (host in ALLOWED_HOSTS) {
+                    val pageUrl = url ?: return
+                    val host = runCatching { Uri.parse(pageUrl).host?.lowercase(Locale.ROOT) }.getOrNull()
+                    if (host != null && host in ALLOWED_HOSTS) {
                         injectEpubCapture()
                         prefillAndStart(novelUrl)
                     }
