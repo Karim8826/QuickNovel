@@ -102,7 +102,8 @@ object AliceSWProvider : MainAPI() {
         return "$mainUrl/novel/$id.html"
     }
 
-    private fun bookId(item: JsonNode): String? =\n        item.string("id", "book_id", "book_no", "no")
+    private fun bookId(item: JsonNode): String? =
+        item.string("id", "book_id", "book_no", "no")
 
     private fun tagStrings(item: JsonNode): List<String> =
         item.field("tags")?.takeIf { it.isArray }?.mapNotNull { tag ->
