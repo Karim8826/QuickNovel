@@ -25,7 +25,8 @@ data class AliceSWExportBook(
     val title: String,
     val author: String?,
     val description: String?,
-    val chapters: List<AliceSWExportChapter>
+    val chapters: List<AliceSWExportChapter>,
+    val language: String = "zh"
 )
 
 /**
@@ -294,8 +295,19 @@ object AliceSWProvider : MainAPI() {
             title = translated(originalTitle, translations) ?: originalTitle,
             author = translated(originalAuthor, translations),
             description = translated(originalDescription, translations),
-            chapters = chapters
+            chapters = chapters,
+            language = epubLanguage(book.string("language_code", "language", "lang"))
         )
+    }
+
+    private fun epubLanguage(value: String?): String {
+        val normalized = value?.trim()?.replace('_', '-')?.lowercase().orEmpty()
+        return when (normalized) {
+            "", "zh", "zh-cn", "zh-hans", "chinese", "中文" -> "zh"
+            "zh-tw", "zh-hant" -> "zh-TW"
+            "en", "en-us", "en-gb", "english" -> "en"
+            else -> normalized.takeIf { it.matches(Regex("[a-z]{2,3}(-[a-z0-9]{2,8})*")) } ?: "zh"
+        }
     }
 
     private val exportRequestMutex = Mutex()
