@@ -2,6 +2,7 @@ package com.lagradost.quicknovel.providers
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.quicknovel.ErrorLoadingException
+import com.lagradost.quicknovel.MainActivity
 import com.lagradost.quicknovel.fixUrl
 import com.lagradost.quicknovel.HeadMainPageResponse
 import com.lagradost.quicknovel.LoadResponse
@@ -39,6 +40,14 @@ object AliceSWProvider : MainAPI() {
 
     private val translationMutex = Mutex()
     private val translationCache = LinkedHashMap<String, String>(512, 0.75f, true)
+
+    private suspend fun authHeaders(): Map<String, String> {
+        val headers = authHeaders().toMutableMap()
+        val context = MainActivity.appContext()
+        val token = context?.let { AliceSWAuth.freshAuthorization(it) }
+        if (!token.isNullOrBlank()) headers["Authorization"] = "Bearer $token"
+        return headers
+    }
 
     override val orderBys = listOf(
         "Recently updated" to "last_chapter_at",
