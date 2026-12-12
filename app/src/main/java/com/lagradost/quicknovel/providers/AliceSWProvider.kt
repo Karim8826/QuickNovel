@@ -14,6 +14,8 @@ import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.util.AppUtils.parseJson
 import com.lagradost.quicknovel.util.translation.GoogleTranslateOnline
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
@@ -52,6 +54,8 @@ object AliceSWProvider : MainAPI() {
 
     private val translationMutex = Mutex()
     private val translationCache = LinkedHashMap<String, String>(512, 0.75f, true)
+    private val searchTranslationMutex = Mutex()
+    private val searchTranslationCache = LinkedHashMap<String, String>(64, 0.75f, true)
     private val catalogueCache = LinkedHashMap<String, Pair<Long, List<SearchResponse>>>(16, 0.75f, true)
     private val catalogueCacheTtlMs = 3 * 60 * 1000L
 
@@ -193,10 +197,61 @@ object AliceSWProvider : MainAPI() {
         return books
     }
 
+    /**
+     * AliceSW indexes its catalogue primarily in Chinese. Search both the user's
+     * original query and (for Latin-script input) a Chinese translation so English
+     * searches can find Chinese-only titles. Requests run concurrently and results
+     * are merged by book URL to avoid duplicates.
+     */
+    private suspend fun chineseSearchQuery(query: String): String? {
+        val normalized = query.trim()
+        if (normalized.isBlank() || normalized.any { it in '\u4E00'..'\u9FFF' }) return null
+        if (normalized.none { it in 'A'..'Z' || it in 'a'..'z' }) return null
+
+        searchTranslationCache[normalized]?.let { return it }
+        return searchTranslationMutex.withLock {
+            searchTranslationCache[normalized]?.let { return@withLock it }
+            val translated = try {
+                withTimeoutOrNull(5_000L) {
+                    GoogleTranslateOnline.onlineTranslate(listOf(normalized), "en", "zh") { _, _ -> }
+                        ?.firstOrNull()?.takeIf { it.isNotBlank() && it != normalized }
+                }
+            } catch (_: Exception) {
+                null
+            }
+            if (translated != null) {
+                searchTranslationCache[normalized] = translated
+                while (searchTranslationCache.size > 256) {
+                    searchTranslationCache.remove(searchTranslationCache.entries.iterator().next().key)
+                }
+            }
+            translated
+        }
+    }
+
+    private fun searchUrl(query: String): String {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        return "$mainUrl/api/v1/search/books?q=$encoded&page=1&page_size=20"
+    }
+
     override suspend fun search(query: String): List<SearchResponse> {
-        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-        val url = "$mainUrl/api/v1/search/books?q=$encoded&page=1&page_size=20"
-        return getBooks(url)
+        val original = query.trim()
+        if (original.isBlank()) return emptyList()
+
+        val translated = chineseSearchQuery(original)
+        val queries = listOfNotNull(original, translated).distinct()
+        val resultSets = coroutineScope {
+            queries.map { candidate ->
+                async { runCatching { getBooks(searchUrl(candidate)) }.getOrDefault(emptyList()) }
+            }.map { it.await() }
+        }
+
+        val merged = LinkedHashMap<String, SearchResponse>()
+        resultSets.flatten().forEach { result ->
+            // The provider's API URLs contain the stable AliceSW book ID.
+            merged.putIfAbsent(result.url, result)
+        }
+        return merged.values.toList()
     }
 
     override suspend fun loadMainPage(
