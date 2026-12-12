@@ -2,6 +2,7 @@ package com.lagradost.quicknovel.providers
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.quicknovel.ErrorLoadingException
+import com.lagradost.quicknovel.fixUrl
 import com.lagradost.quicknovel.HeadMainPageResponse
 import com.lagradost.quicknovel.LoadResponse
 import com.lagradost.quicknovel.MainAPI
@@ -24,6 +25,12 @@ object AliceSWProvider : MainAPI() {
     override val mainUrl = "https://alicesw5.homes"
     override val lang = "zh"
     override val hasMainPage = true
+
+    private val requestHeaders = mapOf(
+        "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept" to "application/json, text/plain, */*",
+        "Accept-Language" to "zh-CN,zh;q=0.9"
+    )
 
     override val orderBys = listOf(
         "Recently updated" to "last_chapter_at",
@@ -67,7 +74,7 @@ object AliceSWProvider : MainAPI() {
     }
 
     private suspend fun getBooks(url: String): List<SearchResponse> {
-        val json = parseJson<JsonNode>(app.get(url).text)
+        val json = parseJson<JsonNode>(app.get(url, headers = requestHeaders).text)
         return json.listFromResponse().mapNotNull(::toSearch)
     }
 
@@ -94,14 +101,14 @@ object AliceSWProvider : MainAPI() {
             ?: throw ErrorLoadingException("Invalid AliceSW book URL")
 
         val apiUrl = "$mainUrl/api/v1/books/$id"
-        val root = parseJson<JsonNode>(app.get(apiUrl).text)
+        val root = parseJson<JsonNode>(app.get(apiUrl, headers = requestHeaders).text)
         val book = root.get("data")?.takeUnless { it.isNull } ?: root
 
         val title = book.string("title", "name")
             ?: throw ErrorLoadingException("AliceSW did not return a book title")
 
         val chaptersRoot = parseJson<JsonNode>(
-            app.get("$mainUrl/api/v1/books/$id/chapters", timeout = 180).text
+            app.get("$mainUrl/api/v1/books/$id/chapters", headers = requestHeaders, timeout = 180).text
         )
         val chapterData = chaptersRoot.field("data") ?: chaptersRoot
         val chapterNodes = when {
@@ -152,7 +159,7 @@ object AliceSWProvider : MainAPI() {
 
     override suspend fun loadHtml(url: String): String {
         val root = try {
-            parseJson<JsonNode>(app.get(url).text)
+            parseJson<JsonNode>(app.get(url, headers = requestHeaders).text)
         } catch (e: Exception) {
             val message = e.message.orEmpty()
             if (message.contains("401") || message.contains("Unauthorized", ignoreCase = true)) {
