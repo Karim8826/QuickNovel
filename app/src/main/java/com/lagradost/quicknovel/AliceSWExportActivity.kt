@@ -315,7 +315,9 @@ class AliceSWExportActivity : AppCompatActivity() {
             ?.let { "<dc:description>${xmlEscape(it)}</dc:description>" }.orEmpty()
         val author = book.author?.takeIf { it.isNotBlank() }
             ?.let { "<dc:creator>${xmlEscape(it)}</dc:creator>" }.orEmpty()
-        val modified = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
+        val modified = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(Date())
         return """<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="BookId" xml:lang="en">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
