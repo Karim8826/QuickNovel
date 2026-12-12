@@ -145,7 +145,7 @@ object AliceSWProvider : MainAPI() {
                     }
                     val unresolved = batch.indices.filter { index ->
                         results[index].isBlank() ||
-                            results[index].any { it in '\\u4E00'..'\\u9FFF' }
+                            results[index].any { it in '\u4E00'..'\u9FFF' }
                     }
 
                     // If Google blocks this network, use ML Kit's on-device Chinese
@@ -171,7 +171,7 @@ object AliceSWProvider : MainAPI() {
                     batch.forEachIndexed { index, original ->
                         val result = results[index].takeIf { translated ->
                             translated.isNotBlank() &&
-                                translated.none { it in '\\u4E00'..'\\u9FFF' }
+                                translated.none { it in '\u4E00'..'\u9FFF' }
                         }
                         if (result != null) {
                             translationCache[original] = result
@@ -191,7 +191,7 @@ object AliceSWProvider : MainAPI() {
     private fun translated(value: String?, translations: Map<String, String>): String? =
         value?.let { source ->
             (translations[source] ?: source).takeUnless { result ->
-                result.any { it in '\\u4E00'..'\\u9FFF' }
+                result.any { it in '\u4E00'..'\u9FFF' }
             }
         }
 
