@@ -12,18 +12,22 @@ import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.util.AppUtils.parseJson
+import com.lagradost.quicknovel.util.translation.GoogleTranslateOnline
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.net.URLEncoder
 
 /**
  * AliceSW's current Next.js API provider.
  *
- * The site currently exposes its public catalogue through /api/v1. Guest accounts
- * can only read the first three chapters; locked chapters remain locked by AliceSW.
+ * AliceSW's catalogue is Chinese. All user-facing catalogue metadata is translated
+ * to English before it is handed to QuickNovel. Chapter body text is intentionally
+ * left untouched so QuickNovel's existing reader translation controls remain usable.
  */
 object AliceSWProvider : MainAPI() {
     override val name = "AliceSW"
     override val mainUrl = "https://alicesw5.homes"
-    override val lang = "zh"
+    override val lang = "en"
     override val hasMainPage = true
     override val rateLimitTime = 350L
 
@@ -32,6 +36,9 @@ object AliceSWProvider : MainAPI() {
         "Accept" to "application/json, text/plain, */*",
         "Accept-Language" to "zh-CN,zh;q=0.9"
     )
+
+    private val translationMutex = Mutex()
+    private val translationCache = LinkedHashMap<String, String>(512, 0.75f, true)
 
     override val orderBys = listOf(
         "Recently updated" to "last_chapter_at",
@@ -63,22 +70,62 @@ object AliceSWProvider : MainAPI() {
     private fun bookId(item: JsonNode): String? =
         item.string("id", "book_id", "book_no", "no")
 
-    private fun toSearch(item: JsonNode): SearchResponse? {
+    private fun tagStrings(item: JsonNode): List<String> =
+        item.field("tags")?.takeIf { it.isArray }?.mapNotNull { tag ->
+            if (tag.isTextual) tag.asText() else tag.string("name", "title", "label")
+        }.orEmpty()
+
+    private fun metadataStrings(item: JsonNode): List<String> = listOfNotNull(
+        item.string("title", "name"),
+        item.string("synopsis", "description", "intro"),
+        item.string("last_chapter_title", "last_chapter")
+    ) + tagStrings(item)
+
+    /** Translate only Chinese strings; preserve English names and numeric metadata. */
+    private suspend fun translateMetadata(values: List<String>): Map<String, String> {
+        val chinese = values.distinct().filter { value ->
+            value.any { it in '\u4E00'..'\u9FFF' }
+        }
+        if (chinese.isEmpty()) return emptyMap()
+
+        return translationMutex.withLock {
+            val missing = chinese.filterNot { translationCache.containsKey(it) }
+            if (missing.isNotEmpty()) {
+                try {
+                    val translated = GoogleTranslateOnline.onlineTranslate(missing, "zh", "en") { _, _ -> }
+                    missing.forEachIndexed { index, original ->
+                        val result = translated.getOrNull(index)?.takeIf { it.isNotBlank() }
+                        if (result != null) translationCache[original] = result
+                    }
+                } catch (_: Exception) {
+                    // Keep original values if Google Translate is temporarily unavailable.
+                }
+            }
+            chinese.mapNotNull { original ->
+                translationCache[original]?.let { original to it }
+            }.toMap()
+        }
+    }
+
+    private fun translated(value: String?, translations: Map<String, String>): String? =
+        value?.let { translations[it] ?: it }
+
+    private fun toSearch(item: JsonNode, translations: Map<String, String>): SearchResponse? {
         val id = bookId(item) ?: return null
-        val title = item.string("title", "name") ?: return null
+        val title = translated(item.string("title", "name"), translations) ?: return null
         return newSearchResponse(title, "$mainUrl/api/v1/books/$id") {
             posterUrl = item.string("cover_url", "cover", "coverUrl")?.let { fixUrl(it) }
-            synopsis = item.string("synopsis", "description", "intro")
-            latestChapter = item.string("last_chapter_title", "last_chapter")
-            tags = item.field("tags")?.takeIf { it.isArray }?.mapNotNull { tag ->
-                if (tag.isTextual) tag.asText() else tag.string("name", "title", "label")
-            }
+            synopsis = translated(item.string("synopsis", "description", "intro"), translations)
+            latestChapter = translated(item.string("last_chapter_title", "last_chapter"), translations)
+            tags = tagStrings(item).map { translations[it] ?: it }.takeIf { it.isNotEmpty() }
         }
     }
 
     private suspend fun getBooks(url: String): List<SearchResponse> {
         val json = parseJson<JsonNode>(app.get(url, headers = requestHeaders).text)
-        return json.listFromResponse().mapNotNull(::toSearch)
+        val items = json.listFromResponse()
+        val translations = translateMetadata(items.flatMap(::metadataStrings))
+        return items.mapNotNull { toSearch(it, translations) }
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
@@ -107,7 +154,7 @@ object AliceSWProvider : MainAPI() {
         val root = parseJson<JsonNode>(app.get(apiUrl, headers = requestHeaders).text)
         val book = root.get("data")?.takeUnless { it.isNull } ?: root
 
-        val title = book.string("title", "name")
+        val originalTitle = book.string("title", "name")
             ?: throw ErrorLoadingException("AliceSW did not return a book title")
 
         val chaptersRoot = parseJson<JsonNode>(
@@ -121,18 +168,33 @@ object AliceSWProvider : MainAPI() {
             else -> emptyList()
         }
 
+        val originalChapterTitles = chapterNodes.mapNotNull { chapter ->
+            chapter.string("display_title", "title", "name")
+        }
+        val originalAuthor = book.string("original_author", "author_name", "pen_name", "author")
+        val originalSynopsis = book.string("synopsis", "description")
+        val originalCategory = book.field("category")?.string("name", "title")
+        val originalTags = tagStrings(book)
+        val translations = translateMetadata(
+            listOfNotNull(originalTitle, originalAuthor, originalSynopsis, originalCategory) +
+                originalTags + originalChapterTitles
+        )
+
+        val title = translated(originalTitle, translations) ?: originalTitle
         val chapters = chapterNodes.mapNotNull { chapter ->
             val chapterNo = chapter.string("chapter_no", "chapter_number", "id") ?: return@mapNotNull null
-            val chapterTitle = chapter.string("display_title", "title", "name")
-                ?: "Chapter $chapterNo"
+            val chapterTitle = translated(
+                chapter.string("display_title", "title", "name") ?: "Chapter $chapterNo",
+                translations
+            ) ?: "Chapter $chapterNo"
             newChapterData(chapterTitle, "$mainUrl/api/v1/chapters/$chapterNo")
         }
 
         return newStreamResponse(title, apiUrl, chapters, fix = false) {
-            author = book.string("original_author", "author_name", "pen_name", "author")
+            author = translated(originalAuthor, translations)
             posterUrl = book.string("cover_url", "cover")?.let { fixUrl(it) }
             synopsis = buildString {
-                book.string("synopsis", "description")?.let { append(it) }
+                translated(originalSynopsis, translations)?.let { append(it) }
                 book.string("word_count")?.let {
                     if (isNotEmpty()) append("\n\n")
                     append("Word count: ").append(it)
@@ -147,14 +209,12 @@ object AliceSWProvider : MainAPI() {
                 }
                 book.string("content_rating")?.let {
                     if (isNotEmpty()) append("\n")
-                    append("Content rating: ").append(it)
+                    append("Content rating: ").append(translations[it] ?: it)
                 }
             }.ifBlank { null }
-            val categoryName = book.field("category")?.string("name", "title")
-            val tagNames = book.field("tags")?.takeIf { it.isArray }?.mapNotNull { tag ->
-                if (tag.isTextual) tag.asText() else tag.string("name", "title", "label")
-            }.orEmpty()
-            tags = (listOfNotNull(categoryName) + tagNames).distinct().takeIf { it.isNotEmpty() }
+            val tagNames = originalTags.map { translations[it] ?: it }
+            tags = (listOfNotNull(translated(originalCategory, translations)) + tagNames)
+                .distinct().takeIf { it.isNotEmpty() }
             book.field("view_count")?.takeIf { it.canConvertToInt() }?.let { views = it.asInt() }
             book.string("publish_status", "status")?.let { setStatus(it) }
         }
@@ -185,7 +245,7 @@ object AliceSWProvider : MainAPI() {
             return if (paid) {
                 "<p>🔒 This AliceSW chapter is locked or paid. Unlock it on AliceSW before reading it here.</p>"
             } else {
-                "<p>🔒 AliceSW requires an account to read this chapter. Sign in on AliceSW first. Guest access is limited to the first three chapters per book.</p>"
+                "<p>🔒 AliceSW requires an account to read this chapter. Guest access is limited to the first three chapters per book.</p>"
             }
         }
 
