@@ -711,6 +711,23 @@ object ResultScreen {
                             }
                             if (response.apiName == "AliceSW") {
                                 TextIcon(
+                                    "LinkToEPUB",
+                                    R.drawable.ic_baseline_public_24,
+                                ) {
+                                    activity?.let { host ->
+                                        val clipboard = host.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                        clipboard.setPrimaryClip(
+                                            android.content.ClipData.newPlainText("AliceSW novel URL", response.url)
+                                        )
+                                        android.widget.Toast.makeText(
+                                            host,
+                                            "Novel link copied. Paste it into LinkToEPUB.",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                        openInBrowser("https://linktoepub.com/")
+                                    }
+                                }
+                                TextIcon(
                                     "Export EPUB",
                                     R.drawable.ic_baseline_public_24,
                                 ) {
