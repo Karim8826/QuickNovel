@@ -199,7 +199,7 @@ class AliceSWExportActivity : AppCompatActivity() {
                     val chapter = book.chapters[next]
                     zip.writeEntry(
                         "EPUB/chapter_${(next + 1).toString().padStart(5, '0')}.xhtml",
-                        chapterXhtml(chapter.title, waiting.remove(next).orEmpty())
+                        chapterXhtml(chapter.title, waiting.remove(next).orEmpty(), book.language)
                     )
                     next++
                     onProgress(next, book.chapters.size, chapter.title)
@@ -209,6 +209,7 @@ class AliceSWExportActivity : AppCompatActivity() {
             }
 
             zip.writeEntry("EPUB/nav.xhtml", navigationDocument(book))
+            zip.writeEntry("EPUB/toc.ncx", navigationNcx(book, uid))
             zip.writeEntry("EPUB/package.opf", packageDocument(book, uid))
         } catch (failure: Throwable) {
             runCatching { zip.close() }
@@ -241,7 +242,7 @@ class AliceSWExportActivity : AppCompatActivity() {
     private fun validateEpub(file: File) {
         if (!file.isFile || file.length() < 100L) error("EPUB file is empty or incomplete")
         ZipFile(file).use { archive ->
-            listOf("mimetype", "META-INF/container.xml", "EPUB/package.opf", "EPUB/nav.xhtml")
+            listOf("mimetype", "META-INF/container.xml", "EPUB/package.opf", "EPUB/nav.xhtml", "EPUB/toc.ncx")
                 .forEach { if (archive.getEntry(it) == null) error("Invalid EPUB: missing $it") }
             val mime = archive.getInputStream(archive.getEntry("mimetype"))
                 .bufferedReader().use { it.readText() }
@@ -264,7 +265,7 @@ class AliceSWExportActivity : AppCompatActivity() {
 
     private fun stylesheet() = """body{font-family:serif;line-height:1.65;margin:5%;}h1{text-align:center;font-size:1.35em;margin:0 0 1.5em;}p{margin:0 0 1em;text-indent:0;}img{max-width:100%;height:auto;}blockquote{margin:1em 1.5em;}"""
 
-    private fun chapterXhtml(title: String, html: String): String {
+    private fun chapterXhtml(title: String, html: String, language: String): String {
         val document = Jsoup.parseBodyFragment(html)
         document.select("script,style,iframe,form,button,input,textarea,select,noscript,ins,svg,canvas,video,audio").remove()
         document.select("*").forEach { element ->
@@ -284,7 +285,7 @@ class AliceSWExportActivity : AppCompatActivity() {
         val body = document.body().html()
         return """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="$language">
 <head><title>${xmlEscape(title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
 <body><h1>${xmlEscape(title)}</h1>$body</body></html>"""
     }
@@ -295,14 +296,27 @@ class AliceSWExportActivity : AppCompatActivity() {
         }.joinToString("")
         return """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="en">
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="${book.language}">
 <head><title>${xmlEscape(book.title)}</title></head>
 <body><nav epub:type="toc" id="toc"><h1>Contents</h1><ol>$links</ol></nav></body></html>"""
+    }
+
+    private fun navigationNcx(book: AliceSWExportBook, uid: String): String {
+        val points = book.chapters.mapIndexed { index, chapter ->
+            val order = index + 1
+            val href = "chapter_${order.toString().padStart(5, '0')}.xhtml"
+            """<navPoint id="navPoint-$order" playOrder="$order"><navLabel><text>${xmlEscape(chapter.title)}</text></navLabel><content src="$href"/></navPoint>"""
+        }.joinToString("")
+        return """<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+<head><meta name="dtb:uid" content="urn:uuid:$uid"/><meta name="dtb:depth" content="1"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head>
+<docTitle><text>${xmlEscape(book.title)}</text></docTitle><navMap>$points</navMap></ncx>"""
     }
 
     private fun packageDocument(book: AliceSWExportBook, uid: String): String {
         val manifest = buildString {
             append("""<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>""")
+            append("""<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>""")
             append("""<item id="css" href="style.css" media-type="text/css"/>""")
             book.chapters.forEachIndexed { index, _ ->
                 val name = "chapter_${(index + 1).toString().padStart(5, '0')}"
@@ -321,11 +335,11 @@ class AliceSWExportActivity : AppCompatActivity() {
             timeZone = java.util.TimeZone.getTimeZone("UTC")
         }.format(Date())
         return """<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="BookId" xml:lang="en">
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="BookId" xml:lang="${book.language}">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-<dc:identifier id="BookId">urn:uuid:$uid</dc:identifier><dc:title>${xmlEscape(book.title)}</dc:title>$author<dc:language>en</dc:language>$description
+<dc:identifier id="BookId">urn:uuid:$uid</dc:identifier><dc:title>${xmlEscape(book.title)}</dc:title>$author<dc:language>${xmlEscape(book.language)}</dc:language>$description
 <meta property="dcterms:modified">$modified</meta>
-</metadata><manifest>$manifest</manifest><spine>$spine</spine></package>"""
+</metadata><manifest>$manifest</manifest><spine toc="ncx">$spine</spine></package>"""
     }
 
     private fun xmlEscape(value: String): String = value
