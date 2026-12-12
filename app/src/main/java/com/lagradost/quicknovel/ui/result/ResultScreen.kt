@@ -134,6 +134,7 @@ import com.lagradost.quicknovel.downloader.copy
 import com.lagradost.quicknovel.mvvm.safe
 import com.lagradost.quicknovel.mvvm.throwableToMessage
 import com.lagradost.quicknovel.providers.RoyalRoadProvider
+import com.lagradost.quicknovel.providers.AliceSWProvider
 import com.lagradost.quicknovel.ui.ReadType
 import com.lagradost.quicknovel.ui.common.ChapterFilterMethodType
 import com.lagradost.quicknovel.ui.common.ChapterSortingMethodType
@@ -707,7 +708,7 @@ object ResultScreen {
                                 stringResource(R.string.download_open_action),
                                 R.drawable.ic_baseline_public_24,
                             ) {
-                                openInBrowser(response.url)
+                                openInBrowser(if (response.apiName == "AliceSW") AliceSWProvider.publicBookUrl(response.url) ?: response.url else response.url)
                             }
                             if (response.apiName == "AliceSW") {
                                 TextIcon(
