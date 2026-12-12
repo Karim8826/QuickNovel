@@ -245,7 +245,7 @@ object AliceSWProvider : MainAPI() {
      * This deliberately uses the live API, not the retired www.alicesw.com HTML routes.
      */
     suspend fun loadExportBook(bookUrl: String): AliceSWExportBook {
-        val id = Regex("/books/(\\\\d+)").find(bookUrl)?.groupValues?.get(1)
+        val id = Regex("/books/(\\d+)").find(bookUrl)?.groupValues?.get(1)
             ?: bookUrl.trimEnd('/').substringAfterLast('/').takeIf { it.all(Char::isDigit) }
             ?: throw ErrorLoadingException("Invalid AliceSW book URL")
 
@@ -302,7 +302,15 @@ object AliceSWProvider : MainAPI() {
             val waitMs = 350L - (System.currentTimeMillis() - lastExportRequestAt)
             if (waitMs > 0L) delay(waitMs)
             lastExportRequestAt = System.currentTimeMillis()
-            app.get("$mainUrl/api/v1/chapters/$chapterNo", headers = authHeaders()).text
+            try {
+                app.get("$mainUrl/api/v1/chapters/$chapterNo", headers = authHeaders()).text
+            } catch (error: Exception) {
+                val message = error.message.orEmpty()
+                if (message.contains("401") || message.contains("Unauthorized", true)) {
+                    throw ErrorLoadingException("AliceSW requires a signed-in account to export all chapters. Sign in in QuickNovel's AliceSW settings and retry.")
+                }
+                throw ErrorLoadingException("Could not fetch AliceSW chapter $chapterNo: $message")
+            }
         }
         val root = parseJson<JsonNode>(response)
         val errorCode = root.string("code", "error_code").orEmpty()
