@@ -88,7 +88,15 @@ object AliceSWProvider : MainAPI() {
         return list.toList()
     }
 
-    /** Public HTML route used by the AliceSW website; API URLs must never be opened in a browser. */\n    fun publicBookUrl(apiOrBookUrl: String): String? {\n        val id = Regex("/books/(\\\\d+)").find(apiOrBookUrl)?.groupValues?.get(1)\n            ?: Regex("/novel/(\\\\d+)\\\\.html").find(apiOrBookUrl)?.groupValues?.get(1)\n            ?: return null\n        return "$mainUrl/novel/$id.html"\n    }\n\n    private fun bookId(item: JsonNode): String? =\n        item.string("id", "book_id", "book_no", "no")
+    /** Public HTML route used by the AliceSW website; API URLs must never be opened in a browser. */
+    fun publicBookUrl(apiOrBookUrl: String): String? {
+        val id = Regex("/books/(\\d+)").find(apiOrBookUrl)?.groupValues?.get(1)
+            ?: Regex("/novel/(\\d+)\\.html").find(apiOrBookUrl)?.groupValues?.get(1)
+            ?: return null
+        return "$mainUrl/novel/$id.html"
+    }
+
+    private fun bookId(item: JsonNode): String? =\n        item.string("id", "book_id", "book_no", "no")
 
     private fun tagStrings(item: JsonNode): List<String> =
         item.field("tags")?.takeIf { it.isArray }?.mapNotNull { tag ->
@@ -116,7 +124,7 @@ object AliceSWProvider : MainAPI() {
                 missing.chunked(80).forEach { batch ->
                     try {
                         val translated = withTimeoutOrNull(5_000L) {\n                            GoogleTranslateOnline.onlineTranslate(batch, "zh", "en") { _, _ -> }\n                        }\n                        batch.forEachIndexed { index, original ->
-                            val result = translated.getOrNull(index)?.takeIf { it.isNotBlank() }
+                            val result = translated?.getOrNull(index)?.takeIf { it.isNotBlank() }
                             if (result != null) {
                                 translationCache[original] = result
                                 while (translationCache.size > 4096) {
