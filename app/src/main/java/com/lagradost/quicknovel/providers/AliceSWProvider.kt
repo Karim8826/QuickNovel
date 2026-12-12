@@ -25,6 +25,7 @@ object AliceSWProvider : MainAPI() {
     override val mainUrl = "https://alicesw5.homes"
     override val lang = "zh"
     override val hasMainPage = true
+    override val rateLimitTime = 350L
 
     private val requestHeaders = mapOf(
         "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -69,7 +70,9 @@ object AliceSWProvider : MainAPI() {
             posterUrl = item.string("cover_url", "cover", "coverUrl")?.let { fixUrl(it) }
             synopsis = item.string("synopsis", "description", "intro")
             latestChapter = item.string("last_chapter_title", "last_chapter")
-            tags = item.field("tags")?.takeIf { it.isArray }?.map { it.asText() }
+            tags = item.field("tags")?.takeIf { it.isArray }?.mapNotNull { tag ->
+                if (tag.isTextual) tag.asText() else tag.string("name", "title", "label")
+            }
         }
     }
 
@@ -166,6 +169,14 @@ object AliceSWProvider : MainAPI() {
                 return "<p>🔒 AliceSW requires an account to read this chapter. Sign in on AliceSW first. Guest access is limited to the first three chapters per book.</p>"
             }
             throw ErrorLoadingException("Unable to load AliceSW chapter: $message")
+        }
+
+        val errorCode = root.string("code", "error_code").orEmpty()
+        if (errorCode.contains("LOGIN", ignoreCase = true) ||
+            errorCode.contains("UNAUTH", ignoreCase = true) ||
+            errorCode.contains("GUEST", ignoreCase = true)
+        ) {
+            return "<p>🔒 AliceSW requires an account to read this chapter. Guest access is limited to the first three chapters per book.</p>"
         }
 
         val data = root.get("data")?.takeUnless { it.isNull } ?: root
