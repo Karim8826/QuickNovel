@@ -52,6 +52,8 @@ object AliceSWProvider : MainAPI() {
 
     private val translationMutex = Mutex()
     private val translationCache = LinkedHashMap<String, String>(512, 0.75f, true)
+    private val catalogueCache = LinkedHashMap<String, Pair<Long, List<SearchResponse>>>(16, 0.75f, true)
+    private val catalogueCacheTtlMs = 3 * 60 * 1000L
 
     private suspend fun authHeaders(): Map<String, String> {
         val headers = requestHeaders.toMutableMap()
@@ -161,12 +163,34 @@ object AliceSWProvider : MainAPI() {
     }
 
     private suspend fun getBooks(url: String): List<SearchResponse> {
-        val json = parseJson<JsonNode>(app.get(url, headers = authHeaders()).text)
+        val now = System.currentTimeMillis()
+        synchronized(catalogueCache) {
+            catalogueCache[url]?.let { (savedAt, books) ->
+                if (now - savedAt < catalogueCacheTtlMs) return books
+            }
+        }
+
+        val stale = synchronized(catalogueCache) { catalogueCache[url]?.second }
+        val json = try {
+            parseJson<JsonNode>(app.get(url, headers = authHeaders(), timeout = 25).text)
+        } catch (error: Exception) {
+            // A previously loaded page is better than a blank screen during a
+            // temporary AliceSW outage or an unusually slow catalogue response.
+            if (!stale.isNullOrEmpty()) return stale
+            throw error
+        }
         val items = json.listFromResponse()
         // Catalogue cards only need an English title. Avoid translating descriptions,
         // tags and latest-chapter text for every result; those are book-detail metadata.
         val translations = translateMetadata(items.mapNotNull { it.string("title", "name") })
-        return items.mapNotNull { toSearch(it, translations) }
+        val books = items.mapNotNull { toSearch(it, translations) }
+        synchronized(catalogueCache) {
+            catalogueCache[url] = System.currentTimeMillis() to books
+            while (catalogueCache.size > 32) {
+                catalogueCache.remove(catalogueCache.entries.iterator().next().key)
+            }
+        }
+        return books
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
