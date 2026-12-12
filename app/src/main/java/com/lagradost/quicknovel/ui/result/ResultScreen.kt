@@ -716,16 +716,16 @@ object ResultScreen {
                                 ) {
                                     activity?.let { host ->
                                         host.startActivity(
-                                        Intent(host, com.lagradost.quicknovel.AliceSWExportActivity::class.java)
-                                            .putExtra(
-                                                com.lagradost.quicknovel.AliceSWExportActivity.EXTRA_BOOK_URL,
-                                                response.url
-                                            )
-                                            .putExtra(
-                                                com.lagradost.quicknovel.AliceSWExportActivity.EXTRA_BOOK_TITLE,
-                                                response.name
-                                            )
-                                    )
+                                            Intent(host, com.lagradost.quicknovel.AliceSWExportActivity::class.java)
+                                                .putExtra(
+                                                    com.lagradost.quicknovel.AliceSWExportActivity.EXTRA_BOOK_URL,
+                                                    response.url
+                                                )
+                                                .putExtra(
+                                                    com.lagradost.quicknovel.AliceSWExportActivity.EXTRA_BOOK_TITLE,
+                                                    response.name
+                                                )
+                                        )
                                     }
                                 }
                             }
