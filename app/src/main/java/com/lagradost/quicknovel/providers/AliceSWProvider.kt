@@ -42,7 +42,7 @@ object AliceSWProvider : MainAPI() {
     private val translationCache = LinkedHashMap<String, String>(512, 0.75f, true)
 
     private suspend fun authHeaders(): Map<String, String> {
-        val headers = authHeaders().toMutableMap()
+        val headers = requestHeaders.toMutableMap()
         val context = MainActivity.appContext()
         val token = context?.let { AliceSWAuth.freshAuthorization(it) }
         if (!token.isNullOrBlank()) headers["Authorization"] = "Bearer $token"
@@ -131,7 +131,7 @@ object AliceSWProvider : MainAPI() {
     }
 
     private suspend fun getBooks(url: String): List<SearchResponse> {
-        val json = parseJson<JsonNode>(app.get(url, headers = requestHeaders).text)
+        val json = parseJson<JsonNode>(app.get(url, headers = authHeaders()).text)
         val items = json.listFromResponse()
         val translations = translateMetadata(items.flatMap(::metadataStrings))
         return items.mapNotNull { toSearch(it, translations) }
@@ -160,14 +160,14 @@ object AliceSWProvider : MainAPI() {
             ?: throw ErrorLoadingException("Invalid AliceSW book URL")
 
         val apiUrl = "$mainUrl/api/v1/books/$id"
-        val root = parseJson<JsonNode>(app.get(apiUrl, headers = requestHeaders).text)
+        val root = parseJson<JsonNode>(app.get(apiUrl, headers = authHeaders()).text)
         val book = root.get("data")?.takeUnless { it.isNull } ?: root
 
         val originalTitle = book.string("title", "name")
             ?: throw ErrorLoadingException("AliceSW did not return a book title")
 
         val chaptersRoot = parseJson<JsonNode>(
-            app.get("$mainUrl/api/v1/books/$id/chapters", headers = requestHeaders, timeout = 180).text
+            app.get("$mainUrl/api/v1/books/$id/chapters", headers = authHeaders(), timeout = 180).text
         )
         val chapterData = chaptersRoot.field("data") ?: chaptersRoot
         val chapterNodes = when {
@@ -231,7 +231,7 @@ object AliceSWProvider : MainAPI() {
 
     override suspend fun loadHtml(url: String): String {
         val root = try {
-            parseJson<JsonNode>(app.get(url, headers = requestHeaders).text)
+            parseJson<JsonNode>(app.get(url, headers = authHeaders()).text)
         } catch (e: Exception) {
             val message = e.message.orEmpty()
             if (message.contains("401") || message.contains("Unauthorized", ignoreCase = true)) {
