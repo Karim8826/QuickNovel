@@ -715,16 +715,29 @@ object ResultScreen {
                                     R.drawable.ic_baseline_public_24,
                                 ) {
                                     activity?.let { host ->
-                                        val clipboard = host.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                        clipboard.setPrimaryClip(
-                                            android.content.ClipData.newPlainText("AliceSW novel URL", response.url)
-                                        )
-                                        android.widget.Toast.makeText(
-                                            host,
-                                            "Novel link copied. Paste it into LinkToEPUB.",
-                                            android.widget.Toast.LENGTH_LONG
-                                        ).show()
-                                        openInBrowser("https://linktoepub.com/")
+                                        val bookId = Regex("/api/v1/books/(\\d+)").find(response.url)
+                                            ?.groupValues?.get(1)
+                                        val publicNovelUrl = bookId?.let {
+                                            "https://alicesw5.homes/books/id/$it"
+                                        }
+                                        if (publicNovelUrl != null) {
+                                            val clipboard = host.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                            clipboard.setPrimaryClip(
+                                                android.content.ClipData.newPlainText("AliceSW novel URL", publicNovelUrl)
+                                            )
+                                            android.widget.Toast.makeText(
+                                                host,
+                                                "Current AliceSW novel link copied. Paste it into LinkToEPUB.",
+                                                android.widget.Toast.LENGTH_LONG
+                                            ).show()
+                                            openInBrowser("https://linktoepub.com/")
+                                        } else {
+                                            android.widget.Toast.makeText(
+                                                host,
+                                                "Could not create the public AliceSW novel link.",
+                                                android.widget.Toast.LENGTH_LONG
+                                            ).show()
+                                        }
                                     }
                                 }
                                 TextIcon(
