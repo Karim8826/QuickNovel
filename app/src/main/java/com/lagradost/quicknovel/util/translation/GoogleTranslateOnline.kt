@@ -2,15 +2,16 @@ package com.lagradost.quicknovel.util.translation
 
 import android.net.Uri
 import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.lagradost.nicehttp.Requests
 import com.lagradost.nicehttp.ResponseParser
 import com.lagradost.nicehttp.ignoreAllSSLErrors
 import com.lagradost.quicknovel.mvvm.logError
+import com.lagradost.quicknovel.util.translation.models.GoogleTranslationResponse
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.reflect.KClass
 import kotlin.time.Duration.Companion.seconds
@@ -18,40 +19,53 @@ import kotlin.time.Duration.Companion.seconds
 class GoogleTranslateOnline {
     companion object {
         private val USER_AGENTS = listOf(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:129.0) Gecko/20100101 Firefox/129.0",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1",
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36 Edg/128.0.0.0",
+            "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:129.0) Gecko/20100101 Firefox/129.0",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36 OPR/113.0.0.0"
         )
         private var userAgentIndex = 0
-
-        private val mapper: ObjectMapper = jacksonObjectMapper().configure(
-            DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false
-        )
 
         var app2: Requests = initApp2(USER_AGENTS[0])
             private set
 
         private fun initApp2(userAgent: String): Requests {
             return Requests(
-                OkHttpClient.Builder()
+                OkHttpClient()
+                    .newBuilder()
+                    .ignoreAllSSLErrors()
                     .readTimeout(30L, TimeUnit.SECONDS)
-                    .connectTimeout(15L, TimeUnit.SECONDS)
                     .build(),
                 responseParser = object : ResponseParser {
-                    override fun <T : Any> parse(text: String, kClass: KClass<T>): T =
-                        mapper.readValue(text, kClass.java)
+                    val mapper: ObjectMapper = jacksonObjectMapper().configure(
+                        DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+                        false
+                    )
 
-                    override fun <T : Any> parseSafe(text: String, kClass: KClass<T>): T? =
-                        runCatching { mapper.readValue(text, kClass.java) }.getOrNull()
+                    override fun <T : Any> parse(text: String, kClass: KClass<T>): T {
+                        return mapper.readValue(text, kClass.java)
+                    }
 
-                    override fun writeValueAsString(obj: Any): String =
-                        mapper.writeValueAsString(obj)
+                    override fun <T : Any> parseSafe(text: String, kClass: KClass<T>): T? {
+                        return try {
+                            mapper.readValue(text, kClass.java)
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+
+                    override fun writeValueAsString(obj: Any): String {
+                        return mapper.writeValueAsString(obj)
+                    }
                 }
             ).apply {
-                defaultHeaders = mapOf(
-                    "user-agent" to userAgent,
-                    "accept" to "application/json,text/plain,*/*",
-                    "accept-language" to "en-US,en;q=0.9"
-                )
+                defaultHeaders = mapOf("user-agent" to userAgent)
             }
         }
 
@@ -60,13 +74,10 @@ class GoogleTranslateOnline {
             app2 = initApp2(USER_AGENTS[userAgentIndex])
         }
 
-        private const val SINGLE_URL = "https://translate.googleapis.com/translate_a/single?client=gtx&sl="
-        // Google currently serves a lighter JSON shape from /t. Keep it as a
-        // separate fallback because /single can return an HTML robot-check page.
-        private const val FALLBACK_URL = "https://translate.googleapis.com/translate_a/t?client=dict-chrome-ex&sl="
+        private const val BASEURL = "https://translate.googleapis.com/translate_a/single?client=gtx&sl="
         private const val PARAGRAPH_DELIMITER = "\n\n\n\nFDHJEJHGYRSTJFDGLKDFGJREWY\n\n\n\n"
         private val paragraphsSeparatorRegex = Regex("\\n?FDHJEJHGYRSTJFDGLKDFGJREWY\\n?")
-        private const val MAX_CHARS_PER_CHUNK = 1800
+        private const val MAX_CHARS_PER_CHUNK: Int = 2500
 
         suspend fun onlineTranslate(
             textList: List<String>,
@@ -76,114 +87,90 @@ class GoogleTranslateOnline {
         ): List<String> {
             if (textList.isEmpty()) return emptyList()
 
-            val translated = Array(textList.size) { "" }
-            val fragments = mutableListOf<Pair<String, Int>>()
-            textList.forEachIndexed { index, value ->
-                if (!TranslationsUtils.isTranslatable(value, false)) translated[index] = value
-                else fragments.add(TranslationsUtils.sanitize(value) to index)
-            }
+            val allTranslatedLines = Array(textList.size) { "" }
+            val contentFragments = mutableListOf<Pair<String, Int>>()
 
-            val chunks = chunkByLimit(fragments)
-            chunks.forEachIndexed { index, chunk ->
-                if (index > 0) delay(1.seconds)
-                progress(index + 1, chunks.size)
-                val joined = chunk.joinToString(PARAGRAPH_DELIMITER) { it.first }
-                val batchResult = translateChunk(joined, from, to)
-                val parts = batchResult.split(paragraphsSeparatorRegex)
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-
-                if (parts.size == chunk.size) {
-                    chunk.forEachIndexed { partIndex, item -> translated[item.second] = parts[partIndex] }
+            textList.forEachIndexed { index, text ->
+                if (!TranslationsUtils.isTranslatable(text, false)) {
+                    allTranslatedLines[index] = text
                 } else {
-                    // A separator can be altered by a translation engine. Recover each
-                    // paragraph independently rather than silently pairing wrong text.
-                    chunk.forEach { item ->
-                        translated[item.second] = translateChunk(item.first, from, to)
+                    contentFragments.add(TranslationsUtils.sanitize(text) to index)
+                }
+            }
+
+            if (contentFragments.isNotEmpty()) {
+                val chunks = chunkByLimit(contentFragments)
+                chunks.forEachIndexed { i, chunk ->
+                    if (i > 0) delay(1.seconds)
+                    progress.invoke(i, chunks.size)
+
+                    val combinedText = chunk.joinToString(PARAGRAPH_DELIMITER) { it.first }
+                    val translatedBatch = translateChunk(combinedText, from, to)
+
+                    val splitParts = translatedBatch.split(paragraphsSeparatorRegex)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+
+                    if (splitParts.size == chunk.size) {
+                        chunk.forEachIndexed { localIndex, pair ->
+                            allTranslatedLines[pair.second] = splitParts[localIndex]
+                        }
+                    } else {
+                        // Fallback: translate one by one if batch fails
+                        chunk.forEach { pair ->
+                            allTranslatedLines[pair.second] = translateChunk(pair.first, from, to)
+                        }
                     }
                 }
             }
-            return translated.toList()
+
+            return allTranslatedLines.toList()
         }
 
-        private fun extractTranslation(node: JsonNode?): String? {
-            if (node == null || node.isNull) return null
-            if (node.isTextual) return node.asText().takeIf { it.isNotBlank() }
-            if (node.isObject) {
-                for (field in listOf("translatedText", "translation", "translated")) {
-                    node.get(field)?.asText()?.takeIf { it.isNotBlank() }?.let { return it }
-                }
-                return null
-            }
-            if (node.isArray) {
-                // Both /single and /t put the translated sentence first, but use
-                // different levels of nesting. Follow the first branch only.
-                for (child in node) {
-                    val result = extractTranslation(child)
-                    if (!result.isNullOrBlank()) return result
-                }
-            }
-            return null
-        }
-
-        private fun parseTranslation(body: String): String {
-            val trimmed = body.trim()
-            if (trimmed.startsWith("<") || trimmed.startsWith("<!DOCTYPE", true)) {
-                throw IllegalStateException("Google Translate returned an HTML block page instead of JSON")
-            }
-            val root = mapper.readTree(trimmed)
-            return extractTranslation(root)
-                ?: throw IllegalStateException("Google Translate returned JSON without translated text")
-        }
-
-        private suspend fun translateChunk(text: String, from: String, to: String): String {
-            val encoded = Uri.encode(text)
-            val failures = mutableListOf<Throwable>()
-
-            val endpoints = listOf(
-                "$SINGLE_URL$from&tl=$to&dt=t&q=$encoded",
-                "$FALLBACK_URL$from&tl=$to&q=$encoded"
-            )
-
-            for ((index, url) in endpoints.withIndex()) {
+        private suspend fun translateChunk(
+            text: String,
+            from: String,
+            to: String
+        ): String {
+            var retryNumber = 0
+            val maxRetry = 5
+            while (retryNumber < maxRetry) {
                 try {
-                    val response = app2.get(url = url)
-                    return parseTranslation(response.text)
-                } catch (error: Throwable) {
-                    logError(error)
-                    failures.add(error)
-                    if (index == 0) {
-                        // Rotate once for the alternate endpoint; changing the user
-                        // agent is not treated as a substitute for endpoint fallback.
-                        rotateUserAgent()
-                    }
+                    val res = app2.get(url = "$BASEURL$from&tl=$to&dt=t&q=${Uri.encode(text)}")
+                    val response: GoogleTranslationResponse = res.parsed()
+                    val sentences = response.sentences
+                    if (sentences.isEmpty()) return text
+
+                    return sentences.joinToString("") { it.trans }
+                } catch (t: Throwable) {
+                    logError(t)
+                    if (t is UnknownHostException) throw t
+                    rotateUserAgent()
+                    retryNumber++
+                    if (retryNumber >= maxRetry) throw t
                 }
             }
-
-            throw IllegalStateException(
-                "Translation service rejected both supported Google endpoints. " +
-                    "The response was not valid translation JSON.",
-                failures.lastOrNull()
-            )
+            return text
         }
 
         private fun chunkByLimit(fragments: List<Pair<String, Int>>): List<List<Pair<String, Int>>> {
             if (fragments.isEmpty()) return emptyList()
-            val result = mutableListOf<List<Pair<String, Int>>>()
-            var current = mutableListOf<Pair<String, Int>>()
-            var encodedLength = 0
+            val chunks = mutableListOf<List<Pair<String, Int>>>()
+            var currentChunk = mutableListOf<Pair<String, Int>>()
+            var currentLength = 0
+
             for (item in fragments) {
-                val length = Uri.encode(item.first + PARAGRAPH_DELIMITER).length
-                if (current.isNotEmpty() && encodedLength + length > MAX_CHARS_PER_CHUNK) {
-                    result.add(current)
-                    current = mutableListOf()
-                    encodedLength = 0
+                val itemLength = Uri.encode(item.first + PARAGRAPH_DELIMITER).length
+                if (currentChunk.isNotEmpty() && currentLength + itemLength > MAX_CHARS_PER_CHUNK) {
+                    chunks.add(currentChunk)
+                    currentChunk = mutableListOf()
+                    currentLength = 0
                 }
-                current.add(item)
-                encodedLength += length
+                currentChunk.add(item)
+                currentLength += itemLength
             }
-            if (current.isNotEmpty()) result.add(current)
-            return result
+            if (currentChunk.isNotEmpty()) chunks.add(currentChunk)
+            return chunks
         }
     }
 }
