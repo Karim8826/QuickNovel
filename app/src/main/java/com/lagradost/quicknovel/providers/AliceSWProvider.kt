@@ -208,7 +208,6 @@ object AliceSWProvider : MainAPI() {
         if (normalized.isBlank() || normalized.any { it in '\u4E00'..'\u9FFF' }) return null
         if (normalized.none { it in 'A'..'Z' || it in 'a'..'z' }) return null
 
-        searchTranslationCache[normalized]?.let { return it }
         return searchTranslationMutex.withLock {
             searchTranslationCache[normalized]?.let { return@withLock it }
             val translated = try {
