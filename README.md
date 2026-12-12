@@ -6,7 +6,16 @@ Adfree FOSS Android app for downloading novels. It also functions as an Epub rea
 
 **Discord:** https://discord.gg/5Hus6fM
 
-**Download:** https://github.com/LagradOst/QuickNovel/releases
+## Downloads
+
+[![Download latest stable APK](https://img.shields.io/badge/Download-latest%20stable%20APK-brightgreen?logo=android)](https://github.com/Karim8826/QuickNovel/releases/latest)
+
+[Latest build artifacts (testing builds)](https://github.com/Karim8826/QuickNovel/actions/workflows/alicesw-build.yml) · [All releases](https://github.com/Karim8826/QuickNovel/releases)
+
+The stable download button will point to the newest published release. Until a release is published, testing APKs are available from the latest successful **AliceSW provider build** under its **Artifacts** section.
+
+**Patch notes:** [CHANGELOG.md](CHANGELOG.md)
+
 
 **Providers used:** 
 
