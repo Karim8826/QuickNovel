@@ -333,7 +333,8 @@ class AliceSWExportActivity : AppCompatActivity() {
         .replace("\"", "&quot;").replace("'", "&apos;")
 
     private fun safeFilename(value: String): String =
-        value.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().take(100).ifBlank { "AliceSW" }
+        value.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+            .trim().take(100).ifBlank { "AliceSW" }
 
     private fun cancelExport() {
         if (exportJob?.isActive == true) {
