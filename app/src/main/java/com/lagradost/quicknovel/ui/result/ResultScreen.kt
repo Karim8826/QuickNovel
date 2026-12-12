@@ -713,7 +713,24 @@ object ResultScreen {
                                     "LinkToEpub",
                                     R.drawable.ic_baseline_public_24,
                                 ) {
-                                    openInBrowser("https://linktoepub.com/")
+                                    val bookId = Regex("/api/v1/books/(\\d+)").find(response.url)
+                                        ?.groupValues?.get(1)
+                                    if (bookId != null) {
+                                        val context = LocalContext.current
+                                        context.startActivity(
+                                            Intent(context, com.lagradost.quicknovel.LinkToEpubActivity::class.java)
+                                                .putExtra(
+                                                    com.lagradost.quicknovel.LinkToEpubActivity.EXTRA_NOVEL_URL,
+                                                    "https://www.alicesw.com/novel/$bookId.html"
+                                                )
+                                                .putExtra(
+                                                    com.lagradost.quicknovel.LinkToEpubActivity.EXTRA_BOOK_TITLE,
+                                                    response.name
+                                                )
+                                        )
+                                    } else {
+                                        openInBrowser("https://linktoepub.com/")
+                                    }
                                 }
                             }
                             TextIcon(
