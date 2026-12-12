@@ -123,6 +123,22 @@ object AliceSWAuth {
     fun authorization(context: Context): String? =
         runCatching { prefs(context).getString(ACCESS, null) }.getOrNull()
 
+    suspend fun freshAuthorization(context: Context): String? {
+        val token = authorization(context) ?: return null
+        val parts = token.split('.')
+        val expiry = runCatching {
+            val payload = android.util.Base64.decode(
+                parts[1],
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+            ).toString(Charsets.UTF_8)
+            JSONObject(payload).optLong("exp", 0L)
+        }.getOrDefault(0L)
+        if (expiry > 0L && expiry * 1000L <= System.currentTimeMillis() + 30_000L) {
+            return refresh(context)
+        }
+        return token
+    }
+
     fun logout(context: Context) {
         runCatching { prefs(context).edit().remove(ACCESS).remove(REFRESH).apply() }
     }
