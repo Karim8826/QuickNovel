@@ -29,6 +29,7 @@ import androidx.security.crypto.MasterKey
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 import javax.crypto.Cipher
@@ -268,45 +269,45 @@ object WtrLabProvider : MainAPI() {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
 
-    private class WtrLabCookieJar(context: Context) : CookieJar {
-        private val prefs = WtrLabProvider.secureCookiePrefs(context)
+    private fun isWtrLabHost(host: String): Boolean =
+        host == "wtr-lab.com" || host.endsWith(".wtr-lab.com")
 
+    private class WtrLabCookieJar(context: Context, private val delegate: CookieJar) : CookieJar {
+        private val prefs = WtrLabProvider.secureCookiePrefs(context)
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-            val existing = readCookies()
-                .filterNot { old -> cookies.any { it.name == old.name && it.domain == old.domain && it.path == old.path } }
-                .toMutableList()
-            existing += cookies.filter { it.expiresAt > System.currentTimeMillis() }
+            if (!WtrLabProvider.isWtrLabHost(url.host)) {
+                delegate.saveFromResponse(url, cookies)
+                return
+            }
+            val allowed = cookies.filter { WtrLabProvider.isWtrLabHost(it.domain) }
+            val existing = readCookies().filterNot { old ->
+                allowed.any { it.name == old.name && it.domain == old.domain && it.path == old.path }
+            }.toMutableList()
+            existing += allowed.filter { it.expiresAt > System.currentTimeMillis() }
             val array = JSONArray()
             existing.forEach { cookie ->
-                array.put(JSONObject()
-                    .put("name", cookie.name)
-                    .put("value", cookie.value)
-                    .put("domain", cookie.domain)
-                    .put("path", cookie.path)
-                    .put("expiresAt", cookie.expiresAt)
-                    .put("secure", cookie.secure)
-                    .put("httpOnly", cookie.httpOnly)
-                    .put("hostOnly", cookie.hostOnly))
+                array.put(JSONObject().put("name", cookie.name).put("value", cookie.value)
+                    .put("domain", cookie.domain).put("path", cookie.path)
+                    .put("expiresAt", cookie.expiresAt).put("secure", cookie.secure)
+                    .put("httpOnly", cookie.httpOnly).put("hostOnly", cookie.hostOnly))
             }
             prefs.edit().putString("cookies", array.toString()).apply()
         }
-
-        override fun loadForRequest(url: HttpUrl): List<Cookie> =
-            readCookies().filter { it.expiresAt > System.currentTimeMillis() && it.matches(url) }
-
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            if (!WtrLabProvider.isWtrLabHost(url.host)) return delegate.loadForRequest(url)
+            return readCookies().filter { it.expiresAt > System.currentTimeMillis() &&
+                WtrLabProvider.isWtrLabHost(it.domain) && it.matches(url) }
+        }
         fun clear() { prefs.edit().remove("cookies").apply() }
-
         private fun readCookies(): List<Cookie> {
             val array = runCatching { JSONArray(prefs.getString("cookies", "[]")) }.getOrNull() ?: return emptyList()
             return (0 until array.length()).mapNotNull { index ->
                 runCatching {
                     val item = array.getJSONObject(index)
-                    val builder = Cookie.Builder()
-                        .name(item.getString("name"))
-                        .value(item.getString("value"))
-                        .path(item.optString("path", "/"))
-                        .expiresAt(item.optLong("expiresAt", Long.MAX_VALUE))
                     val domain = item.getString("domain")
+                    if (!WtrLabProvider.isWtrLabHost(domain)) return@runCatching null
+                    val builder = Cookie.Builder().name(item.getString("name")).value(item.getString("value"))
+                        .path(item.optString("path", "/")).expiresAt(item.optLong("expiresAt", Long.MAX_VALUE))
                     if (item.optBoolean("hostOnly", false)) builder.hostOnlyDomain(domain) else builder.domain(domain)
                     if (item.optBoolean("secure")) builder.secure()
                     if (item.optBoolean("httpOnly")) builder.httpOnly()
@@ -321,9 +322,9 @@ object WtrLabProvider : MainAPI() {
         synchronized(this) {
             if (cookieJarInstalled) return
             val requests = MainActivity.appWithInterceptor
+            val existingJar = requests.baseClient.cookieJar
             requests.baseClient = requests.baseClient.newBuilder()
-                .cookieJar(WtrLabCookieJar(context.applicationContext))
-                .build()
+                .cookieJar(WtrLabCookieJar(context.applicationContext, existingJar)).build()
             cookieJarInstalled = true
         }
     }
@@ -385,7 +386,8 @@ object WtrLabProvider : MainAPI() {
             .getString(KEY_SIGNED_IN, "Not signed in") ?: "Not signed in"
 
     fun signOut(context: Context) {
-        WtrLabCookieJar(context).clear()
+        val requests = MainActivity.appWithInterceptor
+        WtrLabCookieJar(context, requests.baseClient.cookieJar).clear()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_SIGNED_IN).apply()
     }
 
@@ -399,7 +401,7 @@ object WtrLabProvider : MainAPI() {
             }
         }
         // Do not clear the shared cookie jar on a chapter error: doing so logs the user out.
-        return WebViewResolver(scriptToFinish = """
+        val webHtml = WebViewResolver(scriptToFinish = """
             (function() {
                 var checkInterval = setInterval(function() {
                     var element = document.querySelector("div.chapter-body");
@@ -412,6 +414,8 @@ object WtrLabProvider : MainAPI() {
                 setTimeout(function() { clearInterval(checkInterval); }, 30000);
             })();
         """.trimIndent()).getHtml(url = url) ?: throw (lastError ?: ErrorLoadingException("Could not load WTR-LAB chapter"))
+        val notice = if (getShowTranslationNotice(appContextForSettings())) "<p><small>Translation: Web · WTR-LAB (website fallback)</small></p>" else ""
+        return notice + webHtml
     }
 
     private suspend fun getChapterText(url: String): String {
@@ -447,7 +451,12 @@ object WtrLabProvider : MainAPI() {
                 } else {
                     val contentUrl = response.contentUrl
                         ?: throw ErrorLoadingException("$mode returned an empty chapter")
-                    val resolvedUrl = if (contentUrl.startsWith("http")) contentUrl else "$mainUrl$contentUrl"
+                    val resolvedUrl = mainUrl.toHttpUrl().resolve(contentUrl)?.toString()
+                        ?: throw ErrorLoadingException("$mode returned an invalid content URL")
+                    val target = resolvedUrl.toHttpUrl()
+                    if (target.scheme != "https" || !isWtrLabHost(target.host)) {
+                        throw ErrorLoadingException("$mode content URL points outside WTR-LAB")
+                    }
                     val resolved = app.get(resolvedUrl).parsed<LoadJsonResponse2.Root>()
                     resolved.data?.data?.body?.takeIf { it.isNotBlank() }
                         ?: throw ErrorLoadingException("$mode content URL returned an empty payload")
