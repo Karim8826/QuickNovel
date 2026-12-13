@@ -436,15 +436,17 @@ object WtrLabProvider : MainAPI() {
                 val response = app.post(
                     url = "$mainUrl/api/reader/get",
                     json = mapOf(
-                        "chapter_id" to chapter.chapter.id.toString(),
-                        "chapter_no" to chapter.chapter.order.toString(),
-                        "force_retry" to "false",
+                        "chapter_no" to chapter.chapter.order,
+                        "force_retry" to false,
                         "language" to "en",
-                        "raw_id" to chapter.chapter.rawId.toString(),
-                        "retry" to "false",
+                        "raw_id" to chapter.chapter.rawId,
+                        "retry" to false,
                         "translate" to mode,
                     )
                 ).parsed<LoadJsonResponse2.Root>()
+                if (response.success == false || !response.error.isNullOrBlank()) {
+                    throw ErrorLoadingException(response.message ?: response.error ?: "$mode request was unsuccessful")
+                }
                 val inlineBody = response.data?.data?.body.orEmpty()
                 val body = if (inlineBody.isNotBlank()) {
                     inlineBody
@@ -460,6 +462,10 @@ object WtrLabProvider : MainAPI() {
                     val resolved = app.get(resolvedUrl).parsed<LoadJsonResponse2.Root>()
                     resolved.data?.data?.body?.takeIf { it.isNotBlank() }
                         ?: throw ErrorLoadingException("$mode content URL returned an empty payload")
+                }
+                val decoded = decryptContent(body)
+                if (decoded.isEmpty() || decoded.all { it.isBlank() }) {
+                    throw ErrorLoadingException("$mode returned no readable chapter text")
                 }
                 encryptedBody = body
                 usedMode = mode
@@ -820,6 +826,9 @@ object WtrLabProvider : MainAPI() {
             val data: Data? = null,
             @JsonProperty("content_url")
             val contentUrl: String? = null,
+            @JsonProperty("success") val success: Boolean? = null,
+            @JsonProperty("error") val error: String? = null,
+            @JsonProperty("message") val message: String? = null,
         )
 
         data class Chapter(
