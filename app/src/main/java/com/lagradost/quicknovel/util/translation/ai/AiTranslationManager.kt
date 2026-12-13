@@ -406,8 +406,8 @@ class AiTranslationManager(context: Context) {
         }
         val values = if (root.isArray) root else root.path("translations")
         if (!values.isArray) throw IllegalStateException("AI provider returned an invalid translation format.")
-        if (values.size != expectedIds.size) {
-            throw IllegalStateException("AI provider returned ${values.size} translations for ${expectedIds.size()} requested chunks. Retry can resume completed chunks.")
+        if (values.size() != expectedIds.size) {
+            throw IllegalStateException("AI provider returned ${values.size()} translations for ${expectedIds.size} requested chunks. Retry can resume completed chunks.")
         }
         val items = values.toList()
         if (items.none { it.has("id") }) {
