@@ -230,12 +230,9 @@ class AiTranslationManager(context: Context) {
                         if (status == 429) throw AiQuotaExceededException(
                             "Gemini free-tier quota is exhausted or temporarily limited. Check AI Studio usage and retry after the provider reset. QuickNovel will not switch keys to bypass quota limits."
                         )
-                        if (status == 401 || status == 403) throw IllegalStateException(
-                            "Gemini rejected this key or project. Check the key, project access and free-tier eligibility."
-                        )
                         if (status !in 200..299) {
                             if (status >= 500) throw RetryableAiException("Gemini server error ($status).")
-                            throw IllegalStateException("Gemini request failed ($status): ${responseText.take(300)}")
+                            throw IllegalStateException(formatApiError(status, responseText))
                         }
                         extractOutputText(responseText)
                     } finally {
@@ -253,6 +250,43 @@ class AiTranslationManager(context: Context) {
             }
         }
         throw lastError ?: IllegalStateException("AI translation failed.")
+    }
+
+    /**
+     * Keep the provider's useful diagnostic fields instead of replacing every 401/403
+     * with the same misleading message. Never include request headers or API key values.
+     */
+    private fun formatApiError(httpStatus: Int, responseText: String): String {
+        val root = try {
+            DataStore.mapper.readTree(responseText)
+        } catch (_: Exception) {
+            null
+        }
+        val error = root?.path("error")
+        val message = error?.path("message")?.asText()?.takeIf { it.isNotBlank() }
+            ?: responseText.take(300).ifBlank { "No error details were returned by Google." }
+        val status = error?.path("status")?.asText()?.takeIf { it.isNotBlank() }
+        val reasons = mutableListOf<String>()
+        val details = error?.path("details")
+        if (details?.isArray == true) details.forEach { detail ->
+            val reason = detail.path("reason").asText("").takeIf { it.isNotBlank() }
+            if (reason != null && reason !in reasons) reasons.add(reason)
+        }
+        val diagnostic = buildString {
+            append("Gemini API error HTTP ")
+            append(httpStatus)
+            if (status != null) append(" ($status)")
+            append(": ")
+            append(message)
+            if (reasons.isNotEmpty()) append(" [").append(reasons.joinToString()).append("]")
+            when (httpStatus) {
+                400 -> append(" Check the request and selected model.")
+                401 -> append(" Authentication failed. Verify that this is a current Gemini API key copied completely from Google AI Studio.")
+                403 -> append(" Google understood the key but denied this request. Check Gemini API enablement, API-key restrictions, project eligibility and whether this model is available on the free tier.")
+                404 -> append(" The selected model or API endpoint was not found. Check the model name.")
+            }
+        }
+        return diagnostic.take(900)
     }
 
     private fun extractOutputText(response: String): String {
