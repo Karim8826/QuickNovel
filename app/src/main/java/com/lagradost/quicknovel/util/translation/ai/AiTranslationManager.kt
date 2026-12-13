@@ -53,13 +53,6 @@ class AiTranslationManager(context: Context) {
     ): List<String> {
         if (paragraphs.isEmpty()) return emptyList()
         val provider = AiTranslationSettings.getProvider(appContext)
-        val apiKey = if (provider == AiTranslationSettings.PROVIDER_COHERE)
-            AiTranslationSettings.getActiveCohereKey(appContext)
-        else AiTranslationSettings.getActiveKey(appContext)
-        if (apiKey.isNullOrBlank()) {
-            val providerName = if (provider == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"
-            throw IllegalStateException("Add a $providerName trial API key in AI Translation settings first.")
-        }
         val model = if (provider == AiTranslationSettings.PROVIDER_COHERE)
             AiTranslationSettings.COHERE_MODEL else AiTranslationSettings.getModel(appContext)
         val sourceText = paragraphs.joinToString("\n")
@@ -69,27 +62,50 @@ class AiTranslationManager(context: Context) {
         val novelContext = loadContext(contextId)
         val chapterKey = chapterIndex.toString()
 
-        // Context is built only for chapters the reader actually requests.
+        fun currentCacheFile(): File {
+            val previous = novelContext.summaries.entries.mapNotNull { (index, summary) ->
+                val chapter = index.toIntOrNull()
+                if (chapter != null && chapter < chapterIndex && chapter >= chapterIndex - 3) chapter to summary else null
+            }.sortedBy { it.first }.joinToString("\n") { (index, summary) -> "Chapter $index: $summary" }
+            val fingerprint = sha256(DataStore.mapper.writeValueAsString(novelContext.glossary) + previous)
+            val key = sha256(listOf(novelId, chapterIndex, sourceHash, from, to, model, fingerprint).joinToString("|"))
+            return File(cacheDirectory, "$key.json")
+        }
+
+        // A valid completed translation must be returned before any analysis or API-key
+        // requirement. If analysis changes context, the post-analysis cache key is checked too.
+        currentCacheFile().let { readCached(it)?.let { cached -> return cached } }
+
+        val apiKey = AiTranslationSettings.getActiveProviderKey(appContext, provider)
+        if (apiKey.isNullOrBlank()) {
+            val providerName = if (provider == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"
+            throw IllegalStateException("Add a $providerName trial API key in AI Translation settings first.")
+        }
+
+        // Commit chapter context only after a structurally valid analysis response.
         if (novelContext.chapterHashes[chapterKey] != sourceHash) {
-            analyzeChapter(apiKey, model, provider, sourceText, from, to, chapterIndex, novelContext)
-            novelContext.chapterHashes[chapterKey] = sourceHash
-            writeContext(contextId, novelContext)
+            val candidateContext = AiNovelContext(
+                glossary = novelContext.glossary.toMutableMap(),
+                summaries = novelContext.summaries.toMutableMap(),
+                chapterHashes = novelContext.chapterHashes.toMutableMap()
+            )
+            if (analyzeChapter(apiKey, model, provider, sourceText, from, to, chapterIndex, candidateContext)) {
+                novelContext.glossary.clear()
+                novelContext.glossary.putAll(candidateContext.glossary)
+                novelContext.summaries.clear()
+                novelContext.summaries.putAll(candidateContext.summaries)
+                novelContext.chapterHashes[chapterKey] = sourceHash
+                writeContext(contextId, novelContext)
+            }
         }
 
         val previousSummaries = novelContext.summaries.entries.mapNotNull { (index, summary) ->
             val chapter = index.toIntOrNull()
             if (chapter != null && chapter < chapterIndex && chapter >= chapterIndex - 3) chapter to summary else null
         }.sortedBy { it.first }.joinToString("\n") { (index, summary) -> "Chapter $index: $summary" }
-
-        val contextFingerprint = sha256(
-            DataStore.mapper.writeValueAsString(novelContext.glossary) + previousSummaries
-        )
-        val cacheKey = sha256(
-            listOf(novelId, chapterIndex, sourceHash, from, to, model, contextFingerprint).joinToString("|")
-        )
-        val cacheFile = File(cacheDirectory, "$cacheKey.json")
+        val cacheFile = currentCacheFile()
         readCached(cacheFile)?.let { return it }
-        val partialFile = File(cacheDirectory, "$cacheKey.partial.json")
+        val partialFile = File(cacheDirectory, "${cacheFile.name.removeSuffix(".json")}.partial.json")
 
         // Split by paragraph AND within oversized paragraphs. Some providers expose a
         // chapter as one enormous span; paragraph-only batching would send that entire
@@ -217,7 +233,7 @@ class AiTranslationManager(context: Context) {
         to: String,
         chapterIndex: Int,
         novelContext: AiNovelContext
-    ) {
+    ): Boolean {
         val boundedText = if (sourceText.length <= MAX_ANALYSIS_CHARS) sourceText else
             sourceText.take(MAX_ANALYSIS_CHARS / 2) +
                 "\n[Middle omitted for context analysis]\n" +
@@ -239,16 +255,24 @@ class AiTranslationManager(context: Context) {
         val root = try {
             DataStore.mapper.readTree(response)
         } catch (_: Exception) {
-            return
+            return false
         }
+        if (root == null || !root.isObject) return false
+
         val summary = root.path("summary").asText("").trim()
-        if (summary.isNotBlank()) novelContext.summaries[chapterIndex.toString()] = summary
+        val additions = mutableListOf<Pair<String, String>>()
         val terms = root.path("glossary")
         if (terms.isArray) terms.forEach { term ->
             val source = term.path("source").asText("").trim()
             val target = term.path("translation").asText("").trim()
-            if (source.isNotBlank() && target.isNotBlank()) novelContext.glossary.putIfAbsent(source, target)
+            if (source.isNotBlank() && target.isNotBlank()) additions.add(source to target)
         }
+        // An empty object or unrelated JSON is not a successful analysis.
+        if (summary.isBlank() && additions.isEmpty()) return false
+
+        if (summary.isNotBlank()) novelContext.summaries[chapterIndex.toString()] = summary
+        additions.forEach { (source, target) -> novelContext.glossary.putIfAbsent(source, target) }
+        return true
     }
 
     private suspend fun request(
@@ -289,8 +313,11 @@ class AiTranslationManager(context: Context) {
                         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                         val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                         val providerName = if (isCohere) "Cohere" else "Gemini"
+                        if (status == 401) {
+                            throw AiAuthenticationException(formatProviderError(providerName, status, responseText))
+                        }
                         if (status == 429) throw AiQuotaExceededException(
-                            "$providerName free trial quota is exhausted or temporarily limited. Check your provider dashboard and retry after the quota resets. QuickNovel never switches to paid service or rotates keys to bypass limits."
+                            "$providerName free trial quota is exhausted or temporarily limited. Check your provider dashboard and retry after the quota resets. QuickNovel does not rotate keys to bypass provider limits."
                         )
                         if (status !in 200..299) {
                             if (status >= 500) throw RetryableAiException("$providerName server error ($status).")
@@ -303,15 +330,13 @@ class AiTranslationManager(context: Context) {
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (quota: AiQuotaExceededException) {
-                // Retry this exact request with another configured key for the same provider
-                // and model. Never switch providers or models implicitly.
+            } catch (authentication: AiAuthenticationException) {
+                // Only an authentication rejection triggers same-provider key failover.
+                // Quota/rate-limit responses are never used to rotate around provider limits.
                 val tried = attemptedKeys + selectedKey
                 val nextKey = AiTranslationSettings.nextProviderKey(appContext, provider, tried)
-                if (nextKey != null) {
-                    return request(nextKey, model, prompt, provider, tried)
-                }
-                throw quota
+                if (nextKey != null) return request(nextKey, model, prompt, provider, tried)
+                throw authentication
             } catch (error: Exception) {
                 lastError = error
                 if ((error !is RetryableAiException && error !is IOException) || attempt >= MAX_SERVER_RETRIES) throw error
@@ -332,8 +357,12 @@ class AiTranslationManager(context: Context) {
             null
         }
         val error = root?.path("error")
-        val message = error?.path("message")?.asText()?.takeIf { it.isNotBlank() }
-            ?: responseText.take(300).ifBlank { "No error details were returned by Google." }
+        val rawMessage = error?.path("message")?.asText()?.takeIf { it.isNotBlank() }
+            ?: responseText.take(300).ifBlank { "No error details were returned by $providerName." }
+        val configuredKeys = AiTranslationSettings.getProviderKeys(appContext, AiTranslationSettings.PROVIDER_GEMINI) +
+            AiTranslationSettings.getProviderKeys(appContext, AiTranslationSettings.PROVIDER_COHERE)
+        val message = configuredKeys.filter { it.length >= 4 }
+            .fold(rawMessage) { safe, key -> safe.replace(key, "[redacted]") }
         val status = error?.path("status")?.asText()?.takeIf { it.isNotBlank() }
         val reasons = mutableListOf<String>()
         val details = error?.path("details")
@@ -364,7 +393,7 @@ class AiTranslationManager(context: Context) {
             val content = root.path("message").path("content")
             if (content.isArray) {
                 val text = content.mapNotNull { it.path("text").asText("").takeIf { value -> value.isNotBlank() } }
-                    .joinToString("\\n")
+                    .joinToString("\n")
                 if (text.isNotBlank()) return text
             }
             throw IllegalStateException("Cohere returned no text content.")
@@ -503,6 +532,7 @@ class AiTranslationManager(context: Context) {
             .joinToString("") { "%02x".format(it) }
 
     class AiQuotaExceededException(message: String) : IllegalStateException(message)
+    private class AiAuthenticationException(message: String) : IllegalStateException(message)
     private class RetryableAiException(message: String) : Exception(message)
 
     companion object {

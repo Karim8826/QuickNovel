@@ -479,6 +479,7 @@ object SettingScreen : SearchableSettings {
     var provider by remember { mutableStateOf(AiTranslationSettings.getProvider(context)) }
     var geminiKeys by remember { mutableStateOf(AiTranslationSettings.getKeys(context).joinToString("\n")) }
     var cohereKeys by remember { mutableStateOf(AiTranslationSettings.getCohereKeys(context).joinToString("\n")) }
+    var validationError by remember { mutableStateOf("") }
     var showGuide by remember { mutableStateOf(false) }
 
     TextPreferenceWidget(
@@ -489,6 +490,7 @@ object SettingScreen : SearchableSettings {
             provider = AiTranslationSettings.getProvider(context)
             geminiKeys = AiTranslationSettings.getKeys(context).joinToString("\n")
             cohereKeys = AiTranslationSettings.getCohereKeys(context).joinToString("\n")
+            validationError = ""
             showDialog = true
         }
     )
@@ -510,7 +512,7 @@ object SettingScreen : SearchableSettings {
                     }
                     if (provider == AiTranslationSettings.PROVIDER_GEMINI) {
                         OutlinedTextField(
-                            value = geminiKeys, onValueChange = { geminiKeys = it },
+                            value = geminiKeys, onValueChange = { geminiKeys = it; validationError = "" },
                             label = { Text("Gemini API keys — one per line") },
                             modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
                             visualTransformation = PasswordVisualTransformation()
@@ -518,12 +520,15 @@ object SettingScreen : SearchableSettings {
                         Text("Create a key in Google AI Studio. Free-tier access depends on Google's project eligibility.")
                     } else {
                         OutlinedTextField(
-                            value = cohereKeys, onValueChange = { cohereKeys = it },
+                            value = cohereKeys, onValueChange = { cohereKeys = it; validationError = "" },
                             label = { Text("Cohere trial keys — one per line") },
                             modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
                             visualTransformation = PasswordVisualTransformation()
                         )
                         Text("Cohere trial quota is limited. QuickNovel does not use paid fallback.")
+                    }
+                    if (validationError.isNotBlank()) {
+                        Text(validationError, color = MaterialTheme.colorScheme.error)
                     }
                     TextButton(onClick = { showGuide = !showGuide }) {
                         Text(if (showGuide) "Hide setup guide" else "Step-by-step setup guide")
@@ -535,11 +540,26 @@ object SettingScreen : SearchableSettings {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    AiTranslationSettings.saveKeys(context, geminiKeys.lines().map { it.trim() }.filter { it.isNotEmpty() })
-                    AiTranslationSettings.saveCohereKeys(context, cohereKeys.lines().map { it.trim() }.filter { it.isNotEmpty() })
-                    AiTranslationSettings.setProvider(context, provider)
-                    showDialog = false
-                    showToast("AI Translation settings saved.")
+                    val normalizedGemini = AiTranslationSettings.normalizeKeys(geminiKeys.lines())
+                    val normalizedCohere = AiTranslationSettings.normalizeKeys(cohereKeys.lines())
+                    when {
+                        normalizedGemini.size > AiTranslationSettings.MAX_KEYS_PER_PROVIDER ->
+                            validationError = "Gemini: enter at most 3 unique keys. Remove the extra entries before saving."
+                        normalizedCohere.size > AiTranslationSettings.MAX_KEYS_PER_PROVIDER ->
+                            validationError = "Cohere: enter at most 3 unique keys. Remove the extra entries before saving."
+                        else -> {
+                            runCatching {
+                                AiTranslationSettings.saveKeys(context, normalizedGemini)
+                                AiTranslationSettings.saveCohereKeys(context, normalizedCohere)
+                                AiTranslationSettings.setProvider(context, provider)
+                            }.onSuccess {
+                                showDialog = false
+                                showToast("AI Translation settings saved.")
+                            }.onFailure {
+                                validationError = it.message ?: "Could not save AI Translation settings."
+                            }
+                        }
+                    }
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Cancel") } }

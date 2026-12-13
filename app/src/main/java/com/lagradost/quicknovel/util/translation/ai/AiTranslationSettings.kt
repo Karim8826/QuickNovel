@@ -15,6 +15,11 @@ object AiTranslationSettings {
     const val PROVIDER_GEMINI = "gemini"
     const val PROVIDER_COHERE = "cohere"
     const val COHERE_MODEL = "north-small-translate-1.0"
+    const val MAX_KEYS_PER_PROVIDER = 3
+
+    /** Trims, removes blank entries and deduplicates without changing key case. */
+    fun normalizeKeys(keys: List<String>): List<String> =
+        keys.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
 
     fun getProvider(context: Context): String =
         preferences(context).getString(PROVIDER, PROVIDER_GEMINI)
@@ -30,9 +35,17 @@ object AiTranslationSettings {
             .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
 
     fun saveCohereKeys(context: Context, keys: List<String>) {
-        val cleaned = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val cleaned = normalizeKeys(keys)
+        require(cleaned.size <= MAX_KEYS_PER_PROVIDER) {
+            "You can save at most $MAX_KEYS_PER_PROVIDER unique Cohere API keys."
+        }
+        val oldKeys = getCohereKeys(context)
+        val oldIndex = getActiveProviderKeyIndex(context, PROVIDER_COHERE)
+        val oldActive = oldKeys.getOrNull(oldIndex)
+        val preservedIndex = oldActive?.let(cleaned::indexOf)?.takeIf { it >= 0 }
+        val nextIndex = preservedIndex ?: if (cleaned.isEmpty()) 0 else oldIndex.coerceIn(0, cleaned.lastIndex)
         preferences(context).edit().putString(COHERE_KEYS, cleaned.joinToString("\n"))
-            .putInt(ACTIVE_COHERE_KEY, 0).apply()
+            .putInt(ACTIVE_COHERE_KEY, nextIndex).apply()
     }
 
     fun getActiveCohereKey(context: Context): String? {
@@ -104,9 +117,17 @@ object AiTranslationSettings {
             .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
 
     fun saveKeys(context: Context, keys: List<String>) {
-        val cleaned = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val cleaned = normalizeKeys(keys)
+        require(cleaned.size <= MAX_KEYS_PER_PROVIDER) {
+            "You can save at most $MAX_KEYS_PER_PROVIDER unique Gemini API keys."
+        }
+        val oldKeys = getKeys(context)
+        val oldIndex = getActiveKeyIndex(context)
+        val oldActive = oldKeys.getOrNull(oldIndex)
+        val preservedIndex = oldActive?.let(cleaned::indexOf)?.takeIf { it >= 0 }
+        val nextIndex = preservedIndex ?: if (cleaned.isEmpty()) 0 else oldIndex.coerceIn(0, cleaned.lastIndex)
         preferences(context).edit().putString(KEYS, cleaned.joinToString("\n"))
-            .putInt(ACTIVE_KEY, 0).apply()
+            .putInt(ACTIVE_KEY, nextIndex).apply()
     }
 
     fun getActiveKeyIndex(context: Context): Int {
