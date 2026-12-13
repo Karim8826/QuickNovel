@@ -14,7 +14,7 @@ object AiTranslationSettings {
     private const val PROVIDER = "provider"
     const val PROVIDER_GEMINI = "gemini"
     const val PROVIDER_COHERE = "cohere"
-    const val COHERE_MODEL = "north-small-translate-1-0"
+    const val COHERE_MODEL = "north-small-translate-1.0"
 
     fun getProvider(context: Context): String =
         preferences(context).getString(PROVIDER, PROVIDER_GEMINI)
