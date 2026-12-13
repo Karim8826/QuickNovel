@@ -52,9 +52,16 @@ class AiTranslationManager(context: Context) {
         progress: suspend (Int, Int) -> Unit
     ): List<String> {
         if (paragraphs.isEmpty()) return emptyList()
-        val apiKey = AiTranslationSettings.getActiveKey(appContext)
-            ?: throw IllegalStateException("Add a Gemini API key in AI Translation settings first.")
-        val model = AiTranslationSettings.getModel(appContext)
+        val provider = AiTranslationSettings.getProvider(appContext)
+        val apiKey = if (provider == AiTranslationSettings.PROVIDER_COHERE)
+            AiTranslationSettings.getActiveCohereKey(appContext)
+        else AiTranslationSettings.getActiveKey(appContext)
+        if (apiKey.isNullOrBlank()) {
+            val providerName = if (provider == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"
+            throw IllegalStateException("Add a $providerName trial API key in AI Translation settings first.")
+        }
+        val model = if (provider == AiTranslationSettings.PROVIDER_COHERE)
+            AiTranslationSettings.COHERE_MODEL else AiTranslationSettings.getModel(appContext)
         val sourceText = paragraphs.joinToString("\n")
         val sourceHash = sha256(sourceText)
         // Glossaries and summaries must never leak across different language pairs.
@@ -64,7 +71,7 @@ class AiTranslationManager(context: Context) {
 
         // Context is built only for chapters the reader actually requests.
         if (novelContext.chapterHashes[chapterKey] != sourceHash) {
-            analyzeChapter(apiKey, model, sourceText, from, to, chapterIndex, novelContext)
+            analyzeChapter(apiKey, model, provider, sourceText, from, to, chapterIndex, novelContext)
             novelContext.chapterHashes[chapterKey] = sourceHash
             writeContext(contextId, novelContext)
         }
@@ -137,7 +144,7 @@ class AiTranslationManager(context: Context) {
                 appendLine("Paragraphs JSON:")
                 append(payload)
             }
-            val parsed = parseTranslations(request(apiKey, model, prompt))
+            val parsed = parseTranslations(request(apiKey, model, prompt, provider))
             val expectedIds = pendingBatch.map { it.first }.toSet()
             if (parsed.keys != expectedIds) {
                 throw IllegalStateException("Gemini returned missing, extra or invalid paragraph IDs. Retry this chapter.")
@@ -166,6 +173,7 @@ class AiTranslationManager(context: Context) {
     private suspend fun analyzeChapter(
         apiKey: String,
         model: String,
+        provider: String,
         sourceText: String,
         from: String,
         to: String,
@@ -205,36 +213,43 @@ class AiTranslationManager(context: Context) {
         }
     }
 
-    private suspend fun request(apiKey: String, model: String, prompt: String): String {
+    private suspend fun request(apiKey: String, model: String, prompt: String, provider: String): String {
         var lastError: Exception? = null
         repeat(MAX_SERVER_RETRIES + 1) { attempt ->
             coroutineContext.ensureActive()
             try {
                 return withContext(Dispatchers.IO) {
-                    val connection = URL("https://generativelanguage.googleapis.com/v1beta/interactions")
-                        .openConnection() as HttpURLConnection
+                    val isCohere = provider == AiTranslationSettings.PROVIDER_COHERE
+                    val endpoint = if (isCohere) "https://api.cohere.com/v2/chat"
+                        else "https://generativelanguage.googleapis.com/v1beta/interactions"
+                    val connection = URL(endpoint).openConnection() as HttpURLConnection
                     try {
                         connection.requestMethod = "POST"
                         connection.connectTimeout = CONNECT_TIMEOUT_MS
                         connection.readTimeout = READ_TIMEOUT_MS
                         connection.doOutput = true
                         connection.setRequestProperty("Content-Type", "application/json")
-                        connection.setRequestProperty("x-goog-api-key", apiKey)
-                        val body = DataStore.mapper.writeValueAsBytes(
+                        if (isCohere) connection.setRequestProperty("Authorization", "Bearer $apiKey")
+                        else connection.setRequestProperty("x-goog-api-key", apiKey)
+                        val bodyObject: Any = if (isCohere) {
+                            mapOf("model" to model, "messages" to listOf(mapOf("role" to "user", "content" to prompt)))
+                        } else {
                             mapOf("model" to model, "input" to prompt, "store" to false)
-                        )
+                        }
+                        val body = DataStore.mapper.writeValueAsBytes(bodyObject)
                         connection.outputStream.use { it.write(body) }
                         val status = connection.responseCode
                         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                         val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        val providerName = if (isCohere) "Cohere" else "Gemini"
                         if (status == 429) throw AiQuotaExceededException(
-                            "Gemini free-tier quota is exhausted or temporarily limited. Check AI Studio usage and retry after the provider reset. QuickNovel will not switch keys to bypass quota limits."
+                            "$providerName free trial quota is exhausted or temporarily limited. Check your provider dashboard and retry after the quota resets. QuickNovel never switches to paid service or rotates keys to bypass limits."
                         )
                         if (status !in 200..299) {
-                            if (status >= 500) throw RetryableAiException("Gemini server error ($status).")
-                            throw IllegalStateException(formatApiError(status, responseText))
+                            if (status >= 500) throw RetryableAiException("$providerName server error ($status).")
+                            throw IllegalStateException(formatProviderError(providerName, status, responseText))
                         }
-                        extractOutputText(responseText)
+                        extractOutputText(responseText, isCohere)
                     } finally {
                         connection.disconnect()
                     }
@@ -256,7 +271,7 @@ class AiTranslationManager(context: Context) {
      * Keep the provider's useful diagnostic fields instead of replacing every 401/403
      * with the same misleading message. Never include request headers or API key values.
      */
-    private fun formatApiError(httpStatus: Int, responseText: String): String {
+    private fun formatProviderError(providerName: String, httpStatus: Int, responseText: String): String {
         val root = try {
             DataStore.mapper.readTree(responseText)
         } catch (_: Exception) {
@@ -273,7 +288,7 @@ class AiTranslationManager(context: Context) {
             if (reason != null && reason !in reasons) reasons.add(reason)
         }
         val diagnostic = buildString {
-            append("Gemini API error HTTP ")
+            append("$providerName API error HTTP ")
             append(httpStatus)
             if (status != null) append(" ($status)")
             append(": ")
@@ -281,16 +296,25 @@ class AiTranslationManager(context: Context) {
             if (reasons.isNotEmpty()) append(" [").append(reasons.joinToString()).append("]")
             when (httpStatus) {
                 400 -> append(" Check the request and selected model.")
-                401 -> append(" Authentication failed. Verify that this is a current Gemini API key copied completely from Google AI Studio.")
-                403 -> append(" Google understood the key but denied this request. Check Gemini API enablement, API-key restrictions, project eligibility and whether this model is available on the free tier.")
+                401 -> append(" Authentication failed. Verify that the API key is current and copied completely from the provider dashboard.")
+                403 -> append(" The provider understood the key but denied this request. Check account eligibility, API access, key restrictions and model availability.")
                 404 -> append(" The selected model or API endpoint was not found. Check the model name.")
             }
         }
         return diagnostic.take(900)
     }
 
-    private fun extractOutputText(response: String): String {
+    private fun extractOutputText(response: String, isCohere: Boolean = false): String {
         val root = DataStore.mapper.readTree(response)
+        if (isCohere) {
+            val content = root.path("message").path("content")
+            if (content.isArray) {
+                val text = content.mapNotNull { it.path("text").asText("").takeIf(String::isNotBlank) }
+                    .joinToString("\\n")
+                if (text.isNotBlank()) return text
+            }
+            throw IllegalStateException("Cohere returned no text content.")
+        }
         val direct = root.path("output_text").asText("")
         if (direct.isNotBlank()) return direct
         val output = StringBuilder()
