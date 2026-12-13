@@ -79,6 +79,7 @@ class AiTranslationManager(context: Context) {
         )
         val cacheFile = File(cacheDirectory, "$cacheKey.json")
         readCached(cacheFile)?.let { return it }
+        val partialFile = File(cacheDirectory, "$cacheKey.partial.json")
 
         val batches = mutableListOf<List<Pair<Int, String>>>()
         var current = mutableListOf<Pair<Int, String>>()
@@ -94,15 +95,18 @@ class AiTranslationManager(context: Context) {
         }
         if (current.isNotEmpty()) batches.add(current)
 
-        val translated = MutableList(paragraphs.size) { "" }
+        val translated = readPartialCache(partialFile, paragraphs.size)
+            ?: MutableList<String?>(paragraphs.size) { null }
         val glossaryText = novelContext.glossary.entries.take(MAX_GLOSSARY_ENTRIES)
             .joinToString("\n") { (source, target) -> "$source = $target" }
         val total = batches.size
 
         batches.forEachIndexed { batchIndex, batch ->
             coroutineContext.ensureActive()
+            val pendingBatch = batch.filter { translated[it.first] == null }
+            if (pendingBatch.isNotEmpty()) {
             val payload = DataStore.mapper.writeValueAsString(
-                batch.map { (id, text) -> mapOf("id" to id, "text" to text) }
+                pendingBatch.map { (id, text) -> mapOf("id" to id, "text" to text) }
             )
             val prompt = buildString {
                 appendLine("You are a professional literary novel translator.")
@@ -123,11 +127,11 @@ class AiTranslationManager(context: Context) {
                 append(payload)
             }
             val parsed = parseTranslations(request(apiKey, model, prompt))
-            val expectedIds = batch.map { it.first }.toSet()
+            val expectedIds = pendingBatch.map { it.first }.toSet()
             if (parsed.keys != expectedIds) {
                 throw IllegalStateException("Gemini returned missing, extra or invalid paragraph IDs. Retry this chapter.")
             }
-            batch.forEach { (id, original) ->
+            pendingBatch.forEach { (id, original) ->
                 val result = parsed[id]
                     ?: throw IllegalStateException("Gemini returned an incomplete translation batch. Retry this chapter.")
                 if (original.isNotBlank() && result.isBlank()) {
@@ -135,11 +139,17 @@ class AiTranslationManager(context: Context) {
                 }
                 translated[id] = result
             }
+            writePartialCache(partialFile, translated)
+            }
             progress(batchIndex + 1, total)
         }
 
-        writeCache(cacheFile, translated)
-        return translated
+        val completed = translated.mapIndexed { index, value ->
+            value ?: throw IllegalStateException("Translation checkpoint is incomplete at paragraph $index.")
+        }
+        writeCache(cacheFile, completed)
+        partialFile.delete()
+        return completed
     }
 
     private suspend fun analyzeChapter(
@@ -296,6 +306,27 @@ class AiTranslationManager(context: Context) {
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun readPartialCache(file: File, expectedSize: Int): MutableList<String?>? = try {
+        if (!file.exists()) null else {
+            val node = DataStore.mapper.readTree(file)
+            if (!node.isArray || node.size() != expectedSize) null
+            else node.map { if (it.isNull) null else it.asText() }.toMutableList()
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun writePartialCache(file: File, values: List<String?>) {
+        cacheDirectory.mkdirs()
+        val temporary = File(cacheDirectory, "${file.name}.tmp")
+        temporary.writeText(DataStore.mapper.writeValueAsString(values))
+        if (file.exists()) file.delete()
+        if (!temporary.renameTo(file)) {
+            temporary.copyTo(file, overwrite = true)
+            temporary.delete()
         }
     }
 
