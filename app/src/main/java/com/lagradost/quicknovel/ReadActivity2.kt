@@ -143,7 +143,6 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                         .show()
                 } else {
                     viewModel.aiTranslationEnabled = false
-                    binding.readAiTranslationSwitch.isChecked = false
                 }
             }
             .setNeutralButton("Open Google AI Studio") { _, _ ->
