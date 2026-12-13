@@ -86,6 +86,7 @@ import com.lagradost.quicknovel.util.SubtitleHelper
 import com.lagradost.quicknovel.util.UIHelper.fixSystemBarsPadding
 import kotlin.collections.map
 import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
+import com.lagradost.quicknovel.util.translation.ai.AiTranslationSettings
 
 class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     companion object {
@@ -95,6 +96,65 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             private set(value) {
                 _readActivity = WeakReference(value)
             }
+    }
+
+    private fun showAiTranslationSettings() {
+        val keyEditor = android.widget.EditText(this).apply {
+            minLines = 4
+            maxLines = 8
+            setSingleLine(false)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            setText(AiTranslationSettings.getKeys(this@ReadActivity2).joinToString("\n"))
+            hint = "Paste one Gemini API key per line"
+        }
+
+        AlertDialog.Builder(this, R.style.AlertDialogCustom)
+            .setTitle("Set up free Gemini AI translation")
+            .setMessage(
+                "Step 1: Open Google AI Studio and sign in.\n" +
+                    "Step 2: Create an API key for your own Google Cloud project.\n" +
+                    "Step 3: Paste the key below. Add one key per line if you manage separate projects.\n" +
+                    "Step 4: Keep the project on the unbilled Free Tier. Do not enable Cloud Billing.\n" +
+                    "Step 5: Enable AI translation for this novel, then tap Apply.\n\n" +
+                    "Only the selected key is used. A quota error will not trigger automatic key rotation. " +
+                    "Keys are encrypted on this device. Chapter text, glossary and summaries are sent to Google for translation."
+            )
+            .setView(keyEditor)
+            .setPositiveButton("Save keys") { _, _ ->
+                val keys = keyEditor.text.toString().lineSequence().toList()
+                AiTranslationSettings.saveKeys(this@ReadActivity2, keys)
+                val saved = AiTranslationSettings.getKeys(this@ReadActivity2)
+                showToast(if (saved.isEmpty()) "AI keys cleared" else "Saved ${saved.size} Gemini key(s)")
+                if (saved.isNotEmpty()) {
+                    val active = AiTranslationSettings.getActiveKeyIndex(this@ReadActivity2)
+                    AlertDialog.Builder(this@ReadActivity2, R.style.AlertDialogCustom)
+                        .setTitle("Select active Gemini key")
+                        .setSingleChoiceItems(
+                            saved.mapIndexed { index, _ -> "Google project key ${index + 1}" }.toTypedArray(),
+                            active
+                        ) { dialog, which ->
+                            AiTranslationSettings.setActiveKeyIndex(this@ReadActivity2, which)
+                            dialog.dismiss()
+                        }
+                        .setNegativeButton("Keep first key", null)
+                        .show()
+                } else {
+                    viewModel.aiTranslationEnabled = false
+                    binding.readAiTranslationSwitch.isChecked = false
+                }
+            }
+            .setNeutralButton("Open Google AI Studio") { _, _ ->
+                startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://aistudio.google.com/app/apikey")
+                    )
+                )
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun hideSystemUI() {
@@ -1376,6 +1436,20 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 }
             }
 
+            binding.readAiTranslationSwitch.isChecked = viewModel.aiTranslationEnabled
+            binding.readAiTranslationSwitch.setOnCheckedChangeListener { _, isChecked ->
+                if (isChecked && !AiTranslationSettings.hasKey(this@ReadActivity2)) {
+                    viewModel.aiTranslationEnabled = false
+                    binding.readAiTranslationSwitch.isChecked = false
+                    showAiTranslationSettings()
+                } else {
+                    viewModel.aiTranslationEnabled = isChecked
+                }
+            }
+            binding.readAiTranslationSettings.setOnClickListener {
+                showAiTranslationSettings()
+            }
+
             binding.readMlFrom.setOnClickListener { view ->
                 if (view == null) return@setOnClickListener
                 val context = view.context
@@ -1404,6 +1478,15 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 if (view == null) return@setOnClickListener
                 ioSafe {
                     try {
+                        if (viewModel.aiTranslationEnabled) {
+                            if (!AiTranslationSettings.hasKey(this@ReadActivity2)) {
+                                runOnUiThread { showAiTranslationSettings() }
+                                return@ioSafe
+                            }
+                            viewModel.applyMLSettings(false)
+                            runOnUiThread { bottomSheetDialog.dismiss() }
+                            return@ioSafe
+                        }
                         if (!viewModel.requireMLDownload()) {
                             viewModel.applyMLSettings(false)
                             runOnUiThread { bottomSheetDialog.dismiss() }
@@ -1433,7 +1516,9 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
 
             val mlSettings = viewModel.mlSettings
 
-            if (mlSettings.isInvalid()) {
+            if (viewModel.aiTranslationEnabled) {
+                binding.readMlTitle.text = "AI Translation (Gemini)"
+            } else if (mlSettings.isInvalid()) {
                 binding.readMlTitle.setText(R.string.google_translate)
             } else {
                 binding.readMlTitle.text =
