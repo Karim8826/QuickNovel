@@ -9,6 +9,42 @@ object AiTranslationSettings {
     private const val PREFS_NAME = "quicknovel_ai_secrets"
     private const val KEYS = "gemini_keys"
     private const val ACTIVE_KEY = "active_gemini_key"
+    private const val COHERE_KEYS = "cohere_keys"
+    private const val ACTIVE_COHERE_KEY = "active_cohere_key"
+    private const val PROVIDER = "provider"
+    const val PROVIDER_GEMINI = "gemini"
+    const val PROVIDER_COHERE = "cohere"
+    const val COHERE_MODEL = "north-small-translate-1-0"
+
+    fun getProvider(context: Context): String =
+        preferences(context).getString(PROVIDER, PROVIDER_GEMINI)
+            ?.takeIf { it == PROVIDER_COHERE } ?: PROVIDER_GEMINI
+
+    fun setProvider(context: Context, provider: String) {
+        require(provider == PROVIDER_GEMINI || provider == PROVIDER_COHERE)
+        preferences(context).edit().putString(PROVIDER, provider).apply()
+    }
+
+    fun getCohereKeys(context: Context): List<String> =
+        preferences(context).getString(COHERE_KEYS, "").orEmpty()
+            .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+
+    fun saveCohereKeys(context: Context, keys: List<String>) {
+        val cleaned = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        preferences(context).edit().putString(COHERE_KEYS, cleaned.joinToString("\\n"))
+            .putInt(ACTIVE_COHERE_KEY, 0).apply()
+    }
+
+    fun getActiveCohereKey(context: Context): String? {
+        val keys = getCohereKeys(context)
+        val index = if (keys.isEmpty()) 0 else
+            preferences(context).getInt(ACTIVE_COHERE_KEY, 0).coerceIn(keys.indices)
+        return keys.getOrNull(index)
+    }
+
+    fun hasActiveProviderKey(context: Context): Boolean =
+        if (getProvider(context) == PROVIDER_COHERE) !getActiveCohereKey(context).isNullOrBlank()
+        else hasKey(context)
     const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
     private fun preferences(context: Context) =
