@@ -370,6 +370,8 @@ object WtrLabProvider : MainAPI() {
         val sessionJson = runCatching { parseJson<JsonNode>(session.text) }.getOrNull()
         val sessionUser = sessionJson?.get("user")?.takeUnless { it.isNull }
             ?: sessionJson?.get("session")?.get("user")?.takeUnless { it.isNull }
+            ?: sessionJson?.get("data")?.get("user")?.takeUnless { it.isNull }
+            ?: sessionJson?.get("session")?.get("session")?.get("user")?.takeUnless { it.isNull }
         if (sessionUser == null || sessionUser.isNull) {
             throw ErrorLoadingException("WTR-LAB did not confirm a signed-in session")
         }
