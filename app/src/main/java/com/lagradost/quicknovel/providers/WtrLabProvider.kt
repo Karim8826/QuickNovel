@@ -9,6 +9,7 @@ import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.HeadMainPageResponse
 import com.lagradost.quicknovel.LoadResponse
 import com.lagradost.quicknovel.MainAPI
+import com.lagradost.quicknovel.MainActivity
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.Score
 import com.lagradost.quicknovel.SearchResponse
@@ -374,8 +375,7 @@ object WtrLabProvider : MainAPI() {
     }
 
     private fun appContextForSettings(): Context =
-        com.lagradost.quicknovel.CommonActivity.activity
-            ?: throw ErrorLoadingException("App context is unavailable")
+        MainActivity.appContext() ?: throw ErrorLoadingException("App context is unavailable")
 
     fun decryptContent(encryptedText: String): List<String> {
         if (encryptedText.isEmpty()) return emptyList()
@@ -797,6 +797,7 @@ object WtrLabProvider : MainAPI() {
             val slug: String?,
             @JsonProperty("raw_id")
             val rawId: Long,
+            val order: Long,
             /*@JsonProperty("serie_id")
             val serieId: Long,
             val status: Long,
