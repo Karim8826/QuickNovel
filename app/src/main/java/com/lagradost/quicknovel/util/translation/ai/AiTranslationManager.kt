@@ -56,14 +56,16 @@ class AiTranslationManager(context: Context) {
         val model = AiTranslationSettings.getModel(appContext)
         val sourceText = paragraphs.joinToString("\n")
         val sourceHash = sha256(sourceText)
-        val novelContext = loadContext(novelId)
+        // Glossaries and summaries must never leak across different language pairs.
+        val contextId = "$novelId|$from|$to"
+        val novelContext = loadContext(contextId)
         val chapterKey = chapterIndex.toString()
 
         // Context is built only for chapters the reader actually requests.
         if (novelContext.chapterHashes[chapterKey] != sourceHash) {
             analyzeChapter(apiKey, model, sourceText, from, to, chapterIndex, novelContext)
             novelContext.chapterHashes[chapterKey] = sourceHash
-            writeContext(novelId, novelContext)
+            writeContext(contextId, novelContext)
         }
 
         val previousSummaries = novelContext.summaries.entries.mapNotNull { (index, summary) ->
