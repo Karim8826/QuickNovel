@@ -259,13 +259,16 @@ class AiTranslationManager(context: Context) {
         }
     }
 
-    private fun readCached(file: File): List<String>? = try {
-        if (!file.exists()) return null
-        val node = DataStore.mapper.readTree(file)
-        if (!node.isArray) return null
-        node.map { it.asText() }
-    } catch (_: Exception) {
-        null
+    private fun readCached(file: File): List<String>? {
+        return try {
+            if (!file.exists()) null
+            else {
+                val node = DataStore.mapper.readTree(file)
+                if (node.isArray) node.map { it.asText() } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun writeCache(file: File, values: List<String>) {
