@@ -31,7 +31,7 @@ object AiTranslationSettings {
 
     fun saveCohereKeys(context: Context, keys: List<String>) {
         val cleaned = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        preferences(context).edit().putString(COHERE_KEYS, cleaned.take(1).joinToString("\\n"))
+        preferences(context).edit().putString(COHERE_KEYS, cleaned.joinToString("\\n"))
             .putInt(ACTIVE_COHERE_KEY, 0).apply()
     }
 
