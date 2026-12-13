@@ -98,75 +98,9 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             }
     }
 
+    /** Provider credentials are managed centrally in the app Settings, not in the reader. */
     private fun showAiTranslationSettings() {
-        val providers = arrayOf(
-            "Gemini (Google AI Studio — free tier, eligibility varies)",
-            "Cohere North Small Translate (free trial, 1,000 calls/month)"
-        )
-        val selected = if (AiTranslationSettings.getProvider(this) == AiTranslationSettings.PROVIDER_COHERE) 1 else 0
-        AlertDialog.Builder(this, R.style.AlertDialogCustom)
-            .setTitle("Choose AI translation provider")
-            .setSingleChoiceItems(providers, selected) { dialog, which ->
-                val provider = if (which == 1) AiTranslationSettings.PROVIDER_COHERE
-                    else AiTranslationSettings.PROVIDER_GEMINI
-                AiTranslationSettings.setProvider(this, provider)
-                dialog.dismiss()
-                showAiProviderKeySettings(provider)
-            }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
-    private fun showAiProviderKeySettings(provider: String) {
-        val isCohere = provider == AiTranslationSettings.PROVIDER_COHERE
-        val providerName = if (isCohere) "Cohere" else "Gemini"
-        val existingKeys = if (isCohere) AiTranslationSettings.getCohereKeys(this)
-            else AiTranslationSettings.getKeys(this)
-        val keyEditor = android.widget.EditText(this).apply {
-            minLines = if (isCohere) 1 else 3
-            maxLines = if (isCohere) 1 else 7
-            setSingleLine(isCohere)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            setText(existingKeys.joinToString("\\n"))
-            hint = if (isCohere) "Paste your Cohere trial API key" else "Paste one Gemini API key per line"
-        }
-        val instructions = if (isCohere) {
-            "Step 1: Open Cohere Dashboard and create a free account.\\n" +
-                "Step 2: Create a Trial API key (not a Production key).\\n" +
-                "Step 3: Paste your Cohere trial key below.\\n" +
-                "Step 4: Save, enable AI Translation for this novel, and apply.\\n\\n" +
-                "North Small Translate is free on trial keys until the 1,000-call monthly limit is reached; Chat is limited to 20 requests/minute. No paid fallback is used. Do not enter payment details or upgrade.\\n" +
-                "Keys are encrypted on this device and excluded from Android backups. Chapter text, glossary and summaries are sent to Cohere for translation."
-        } else {
-            "Step 1: Open Google AI Studio and sign in.\\n" +
-                "Step 2: Create an API key for an eligible free-tier project.\\n" +
-                "Step 3: Paste the key below.\\n" +
-                "Step 4: Keep the project unbilled. Do not enable Cloud Billing.\\n" +
-                "Step 5: Enable AI translation for this novel, then tap Apply.\\n\\n" +
-                "Google may restrict free-tier access by project/account. Multiple keys in one project do not multiply quota. QuickNovel will not switch keys to bypass limits. Keys are encrypted on this device and excluded from Android backups."
-        }
-        AlertDialog.Builder(this, R.style.AlertDialogCustom)
-            .setTitle("Set up $providerName AI translation")
-            .setMessage(instructions)
-            .setView(keyEditor)
-            .setPositiveButton("Save keys") { _, _ ->
-                val keys = keyEditor.text.toString().lineSequence().toList()
-                if (isCohere) AiTranslationSettings.saveCohereKeys(this, keys)
-                else AiTranslationSettings.saveKeys(this, keys)
-                val saved = if (isCohere) AiTranslationSettings.getCohereKeys(this)
-                    else AiTranslationSettings.getKeys(this)
-                showToast(if (saved.isEmpty()) "$providerName keys cleared" else "Saved ${saved.size} $providerName key(s)")
-                if (saved.isEmpty()) viewModel.aiTranslationEnabled = false
-            }
-            .setNeutralButton(if (isCohere) "Open Cohere Dashboard" else "Open Google AI Studio") { _, _ ->
-                val url = if (isCohere) "https://dashboard.cohere.com/api-keys"
-                    else "https://aistudio.google.com/app/apikey"
-                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-            }
-            .setNegativeButton("Back") { _, _ -> showAiTranslationSettings() }
-            .show()
+        showToast("Open QuickNovel Settings → AI Translation to choose a provider and manage API keys.")
     }
 
     private fun hideSystemUI() {
