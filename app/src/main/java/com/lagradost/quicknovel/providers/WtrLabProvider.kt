@@ -269,7 +269,7 @@ object WtrLabProvider : MainAPI() {
         )
 
     private class WtrLabCookieJar(context: Context) : CookieJar {
-        private val prefs = secureCookiePrefs(context)
+        private val prefs = WtrLabProvider.secureCookiePrefs(context)
 
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
             val existing = readCookies()
