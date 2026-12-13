@@ -473,9 +473,7 @@ object SettingScreen : SearchableSettings {
 }
 
 
-@Composable
-@Composable
-private fun AiTranslationSettingsPreference() {
+@Composable private fun AiTranslationSettingsPreference() {
     val context = LocalContext.current
     var showDialog by remember { mutableStateOf(false) }
     var provider by remember { mutableStateOf(AiTranslationSettings.getProvider(context)) }
@@ -549,6 +547,7 @@ private fun AiTranslationSettingsPreference() {
     }
 }
 
+@Composable
 fun LogcatDialog(dismiss: () -> Unit) {
 
     val list = remember { mutableStateOf(persistentListOf<LogcatItem>()) }
