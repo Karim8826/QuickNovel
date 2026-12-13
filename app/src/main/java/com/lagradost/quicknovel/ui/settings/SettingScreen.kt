@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,6 +69,7 @@ import com.lagradost.quicknovel.FileHelper
 import com.lagradost.quicknovel.FileStorage
 import com.lagradost.quicknovel.update.GithubScreen
 import com.lagradost.quicknovel.providers.AliceSWAuth
+import com.lagradost.quicknovel.util.translation.ai.AiTranslationSettings
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.downloader.BookLimiter
 import com.lagradost.quicknovel.mvvm.logError
@@ -225,6 +227,15 @@ object SettingScreen : SearchableSettings {
                         subtitleProvider = { v, _ ->
                             stringResource(R.string.active_providers, v.size)
                         }),
+                )
+            ),
+            Preference.PreferenceGroup(
+                title = "AI Translation",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.CustomPreference(
+                        title = "AI providers & API keys",
+                        content = { AiTranslationSettingsPreference() }
+                    )
                 )
             ),
             Preference.PreferenceGroup(
@@ -463,6 +474,81 @@ object SettingScreen : SearchableSettings {
 
 
 @Composable
+@Composable
+private fun AiTranslationSettingsPreference() {
+    val context = LocalContext.current
+    var showDialog by remember { mutableStateOf(false) }
+    var provider by remember { mutableStateOf(AiTranslationSettings.getProvider(context)) }
+    var geminiKeys by remember { mutableStateOf(AiTranslationSettings.getKeys(context).joinToString("\n")) }
+    var cohereKeys by remember { mutableStateOf(AiTranslationSettings.getCohereKeys(context).joinToString("\n")) }
+    var showGuide by remember { mutableStateOf(false) }
+
+    TextPreferenceWidget(
+        title = "AI Translation setup",
+        subtitle = "Manage providers and encrypted API keys on this device.",
+        icon = painterResource(R.drawable.extension_24px),
+        onPreferenceClick = {
+            provider = AiTranslationSettings.getProvider(context)
+            geminiKeys = AiTranslationSettings.getKeys(context).joinToString("\n")
+            cohereKeys = AiTranslationSettings.getCohereKeys(context).joinToString("\n")
+            showDialog = true
+        }
+    )
+    if (showDialog) {
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
+            onDismissRequest = { showDialog = false },
+            title = { Text("AI Translation") },
+            text = {
+                Column {
+                    Text("Choose a provider. API keys are encrypted and stored locally.")
+                    Row {
+                        TextButton(onClick = { provider = AiTranslationSettings.PROVIDER_GEMINI }) {
+                            Text(if (provider == AiTranslationSettings.PROVIDER_GEMINI) "✓ Gemini" else "Gemini")
+                        }
+                        TextButton(onClick = { provider = AiTranslationSettings.PROVIDER_COHERE }) {
+                            Text(if (provider == AiTranslationSettings.PROVIDER_COHERE) "✓ Cohere" else "Cohere")
+                        }
+                    }
+                    if (provider == AiTranslationSettings.PROVIDER_GEMINI) {
+                        OutlinedTextField(
+                            value = geminiKeys, onValueChange = { geminiKeys = it },
+                            label = { Text("Gemini API keys — one per line") },
+                            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
+                            visualTransformation = PasswordVisualTransformation()
+                        )
+                        Text("Create a key in Google AI Studio. Free-tier access depends on Google's project eligibility.")
+                    } else {
+                        OutlinedTextField(
+                            value = cohereKeys, onValueChange = { cohereKeys = it },
+                            label = { Text("Cohere trial keys — one per line") },
+                            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
+                            visualTransformation = PasswordVisualTransformation()
+                        )
+                        Text("Cohere trial quota is limited. QuickNovel does not use paid fallback.")
+                    }
+                    TextButton(onClick = { showGuide = !showGuide }) {
+                        Text(if (showGuide) "Hide setup guide" else "Step-by-step setup guide")
+                    }
+                    if (showGuide) {
+                        Text("1. Open the selected provider's official dashboard.\n2. Create an API key using its free trial.\n3. Paste the key above and save.\n4. Return to a chapter and enable AI translation.\n5. If the free quota is exhausted, wait for reset. No billing or paid fallback is enabled.")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    AiTranslationSettings.saveKeys(context, geminiKeys.lines().map { it.trim() }.filter { it.isNotEmpty() })
+                    AiTranslationSettings.saveCohereKeys(context, cohereKeys.lines().map { it.trim() }.filter { it.isNotEmpty() })
+                    AiTranslationSettings.setProvider(context, provider)
+                    showDialog = false
+                    showToast("AI Translation settings saved.")
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Cancel") } }
+        )
+    }
+}
+
 fun LogcatDialog(dismiss: () -> Unit) {
 
     val list = remember { mutableStateOf(persistentListOf<LogcatItem>()) }
