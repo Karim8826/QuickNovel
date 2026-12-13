@@ -989,10 +989,11 @@ private fun WtrLabSettingsPreference() {
                                 status = withContext(Dispatchers.IO) {
                                     WtrLabProvider.redeemMagicLink(context, signInLink)
                                 }
-                                signInLink = ""
                             } catch (e: Exception) {
                                 error = e.message ?: "WTR-LAB sign-in failed"
                             } finally {
+                                // Email magic links are single-use; never leave a stale token ready to be retried.
+                                signInLink = ""
                                 busy = false
                             }
                         }
