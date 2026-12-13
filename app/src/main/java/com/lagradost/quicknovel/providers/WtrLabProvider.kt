@@ -357,7 +357,7 @@ object WtrLabProvider : MainAPI() {
                         "translate" to mode,
                     )
                 ).parsed<LoadJsonResponse2.Root>()
-                if (response.data.data.body.isBlank()) {
+                if (response.data?.data?.body.isNullOrBlank() && response.contentUrl.isNullOrBlank()) {
                     errors += "$mode returned an empty chapter"
                     continue
                 }
@@ -369,7 +369,18 @@ object WtrLabProvider : MainAPI() {
             }
         }
         val result = root ?: throw ErrorLoadingException("WTR-LAB could not load this chapter: ${errors.joinToString("; ")}")
-        val paragraphs = decryptContent(result.data.data.body)
+        val inlineBody = result.data?.data?.body.orEmpty()
+        val encryptedBody = if (inlineBody.isNotBlank()) {
+            inlineBody
+        } else {
+            val contentUrl = result.contentUrl
+                ?: throw ErrorLoadingException("WTR-LAB returned an empty chapter payload")
+            val resolvedUrl = if (contentUrl.startsWith("http")) contentUrl else "$mainUrl$contentUrl"
+            val resolved = app.get(resolvedUrl).parsed<LoadJsonResponse2.Root>()
+            resolved.data?.data?.body?.takeIf { it.isNotBlank() }
+                ?: throw ErrorLoadingException("WTR-LAB content URL returned an empty payload")
+        }
+        val paragraphs = decryptContent(encryptedBody)
         if (paragraphs.isEmpty()) throw ErrorLoadingException("WTR-LAB returned no readable paragraphs")
         val label = when (usedMode) { "ai" -> "AI"; "webplus" -> "Web+"; else -> "Web" }
         val notice = if (getShowTranslationNotice(context)) "<p><small>Translation: $label · WTR-LAB</small></p>" else ""
