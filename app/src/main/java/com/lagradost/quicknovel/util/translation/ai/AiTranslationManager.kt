@@ -91,26 +91,39 @@ class AiTranslationManager(context: Context) {
         readCached(cacheFile)?.let { return it }
         val partialFile = File(cacheDirectory, "$cacheKey.partial.json")
 
+        // Split by paragraph AND within oversized paragraphs. Some providers expose a
+        // chapter as one enormous span; paragraph-only batching would send that entire
+        // chapter in a single request and the model can truncate its JSON response.
+        // Each chunk keeps its parent paragraph index so the reader still receives the
+        // exact original paragraph count and order.
+        val chunks = mutableListOf<Triple<Int, Int, String>>()
+        paragraphs.forEachIndexed { paragraphIndex, paragraph ->
+            if (!paragraph.isBlank()) {
+                splitParagraph(paragraph).forEachIndexed { partIndex, part ->
+                    chunks.add(Triple(paragraphIndex, partIndex, part))
+                }
+            }
+        }
+
         val batches = mutableListOf<List<Pair<Int, String>>>()
         var current = mutableListOf<Pair<Int, String>>()
         var currentLength = 0
-        paragraphs.forEachIndexed { index, paragraph ->
-            if (paragraph.isBlank()) return@forEachIndexed
-            if (current.isNotEmpty() && currentLength + paragraph.length > MAX_BATCH_CHARS) {
+        chunks.forEachIndexed { chunkId, chunk ->
+            val text = chunk.third
+            if (current.isNotEmpty() && currentLength + text.length > MAX_BATCH_CHARS) {
                 batches.add(current)
                 current = mutableListOf()
                 currentLength = 0
             }
-            current.add(index to paragraph)
-            currentLength += paragraph.length
+            current.add(chunkId to text)
+            currentLength += text.length
         }
         if (current.isNotEmpty()) batches.add(current)
 
-        val translated = readPartialCache(partialFile, paragraphs.size)
-            ?: MutableList<String?>(paragraphs.size) { null }
-        paragraphs.forEachIndexed { index, paragraph ->
-            if (paragraph.isBlank()) translated[index] = paragraph
-        }
+        // Checkpoints are chunk-indexed. Completed chunks survive retries, then are
+        // reassembled into the original paragraph structure before returning to the reader.
+        val translated = readPartialCache(partialFile, chunks.size)
+            ?: MutableList<String?>(chunks.size) { null }
         val glossaryText = novelContext.glossary.entries.take(MAX_GLOSSARY_ENTRIES)
             .joinToString("\n") { (source, target) -> "$source = $target" }
         val total = batches.size
@@ -147,13 +160,13 @@ class AiTranslationManager(context: Context) {
             val parsed = parseTranslations(request(apiKey, model, prompt, provider))
             val expectedIds = pendingBatch.map { it.first }.toSet()
             if (parsed.keys != expectedIds) {
-                throw IllegalStateException("Gemini returned missing, extra or invalid paragraph IDs. Retry this chapter.")
+                throw IllegalStateException("${if (provider == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"} returned missing, extra or invalid chunk IDs. Retry this chapter.")
             }
             pendingBatch.forEach { (id, original) ->
                 val result = parsed[id]
-                    ?: throw IllegalStateException("Gemini returned an incomplete translation batch. Retry this chapter.")
+                    ?: throw IllegalStateException("${if (provider == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"} returned an incomplete translation batch. Retry this chapter.")
                 if (original.isNotBlank() && result.isBlank()) {
-                    throw IllegalStateException("Gemini returned an empty translation for paragraph $id. Retry this chapter.")
+                    throw IllegalStateException("${if (provider == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"} returned an empty translation for chunk $id. Retry this chapter.")
                 }
                 translated[id] = result
             }
@@ -162,12 +175,37 @@ class AiTranslationManager(context: Context) {
             progress(batchIndex + 1, total)
         }
 
-        val completed = translated.mapIndexed { index, value ->
-            value ?: throw IllegalStateException("Translation checkpoint is incomplete at paragraph $index.")
+        val completed = paragraphs.mapIndexed { paragraphIndex, paragraph ->
+            if (paragraph.isBlank()) paragraph else {
+                chunks.indices.filter { chunks[it].first == paragraphIndex }
+                    .map { chunkIndex ->
+                        translated[chunkIndex]
+                            ?: throw IllegalStateException("Translation checkpoint is incomplete at paragraph $paragraphIndex.")
+                    }
+                    .joinToString(" ")
+            }
         }
         writeCache(cacheFile, completed)
         partialFile.delete()
         return completed
+    }
+
+    /** Split long provider spans at whitespace boundaries without dropping source text. */
+    private fun splitParagraph(text: String): List<String> {
+        if (text.length <= MAX_CHUNK_CHARS) return listOf(text)
+        val parts = mutableListOf<String>()
+        var start = 0
+        while (start < text.length) {
+            var end = minOf(start + MAX_CHUNK_CHARS, text.length)
+            if (end < text.length) {
+                val boundary = text.lastIndexOf(' ', end)
+                if (boundary > start + MAX_CHUNK_CHARS / 2) end = boundary + 1
+            }
+            if (end <= start) end = minOf(start + MAX_CHUNK_CHARS, text.length)
+            parts.add(text.substring(start, end).trim())
+            start = end
+        }
+        return parts.filter { it.isNotEmpty() }
     }
 
     private suspend fun analyzeChapter(
@@ -421,7 +459,8 @@ class AiTranslationManager(context: Context) {
         // One request at a time prevents concurrent chapter loads from racing glossary updates
         // or exhausting a free-tier request-per-minute limit.
         private val translationMutex = Mutex()
-        private const val MAX_BATCH_CHARS = 4500
+        private const val MAX_BATCH_CHARS = 3000
+        private const val MAX_CHUNK_CHARS = 1200
         private const val MAX_ANALYSIS_CHARS = 18000
         private const val MAX_GLOSSARY_ENTRIES = 100
         private const val MAX_SERVER_RETRIES = 2
