@@ -116,10 +116,11 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 "Step 1: Open Google AI Studio and sign in.\n" +
                     "Step 2: Create an API key for your own Google Cloud project.\n" +
                     "Step 3: Paste the key below. Add one key per line if you manage separate projects.\n" +
-                    "Step 4: Keep the project on the unbilled Free Tier. Do not enable Cloud Billing.\n" +
+                    "Step 4: Keep the project on the unbilled Free Tier. Do not enable Cloud Billing. QuickNovel cannot inspect or control billing settings.\n" +
                     "Step 5: Enable AI translation for this novel, then tap Apply.\n\n" +
                     "Only the selected key is used. A quota error will not trigger automatic key rotation. " +
-                    "Keys are encrypted on this device. Chapter text, glossary and summaries are sent to Google for translation."
+                    "Multiple keys in one Google Cloud project do not multiply its quota. Only add keys/projects you are authorized to use; do not switch accounts to evade provider limits. " +
+                    "Keys are encrypted on this device and excluded from Android backups. Chapter text, glossary and summaries are sent to Google for translation."
             )
             .setView(keyEditor)
             .setPositiveButton("Save keys") { _, _ ->
