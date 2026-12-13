@@ -367,18 +367,26 @@ object WtrLabProvider : MainAPI() {
             ?: throw ErrorLoadingException("The email link does not contain a sign-in token")
         val verifyUrl = "$mainUrl/api/auth/magic-link/verify?token=${java.net.URLEncoder.encode(token, "UTF-8")}&callbackURL=%2F"
         app.get(verifyUrl, headers = mapOf("Accept" to "application/json,text/html,*/*", "Referer" to mainUrl))
-        val session = app.get("$mainUrl/api/auth/get-session", headers = mapOf("Accept" to "application/json"))
-        val sessionJson = runCatching { parseJson<JsonNode>(session.text) }.getOrNull()
-        val sessionUser = sessionJson?.get("user")?.takeUnless { it.isNull }
-            ?: sessionJson?.get("session")?.get("user")?.takeUnless { it.isNull }
-            ?: sessionJson?.get("data")?.get("user")?.takeUnless { it.isNull }
-            ?: sessionJson?.get("session")?.get("session")?.get("user")?.takeUnless { it.isNull }
-        if (sessionUser == null || sessionUser.isNull) {
-            throw ErrorLoadingException("WTR-LAB did not confirm a signed-in session")
-        }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_SIGNED_IN, "Signed in — session verified").apply()
+        val status = refreshSessionStatus(context)
+        if (!status.startsWith("Signed in")) throw ErrorLoadingException(status)
         return "WTR-LAB sign-in successful"
+    }
+
+    suspend fun refreshSessionStatus(context: Context): String {
+        val session = app.get("$mainUrl/api/auth/get-session", headers = mapOf("Accept" to "application/json"))
+        val json = runCatching { parseJson<JsonNode>(session.text) }.getOrNull()
+        val user = json?.get("user")?.takeUnless { it.isNull }
+            ?: json?.get("session")?.get("user")?.takeUnless { it.isNull }
+            ?: json?.get("data")?.get("user")?.takeUnless { it.isNull }
+            ?: json?.get("session")?.get("session")?.get("user")?.takeUnless { it.isNull }
+        val identity = if (user == null || user.isNull) null else
+            listOf("name", "username", "email", "id").firstNotNullOfOrNull { key ->
+                user.get(key)?.takeIf { it.isValueNode && it.asText().isNotBlank() }?.asText()
+            }
+        val label = if (user == null || user.isNull) "Not signed in" else
+            if (identity.isNullOrBlank()) "Signed in — session verified" else "Signed in as $identity"
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SIGNED_IN, label).apply()
+        return label
     }
 
     fun getSavedSignInLabel(context: Context): String =
