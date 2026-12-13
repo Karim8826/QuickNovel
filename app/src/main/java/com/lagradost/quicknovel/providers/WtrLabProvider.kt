@@ -429,7 +429,7 @@ object WtrLabProvider : MainAPI() {
             try {
                 val response = app.post(
                     url = "$mainUrl/api/reader/get",
-                    data = mapOf(
+                    json = mapOf(
                         "chapter_id" to chapter.chapter.id.toString(),
                         "chapter_no" to chapter.chapter.order.toString(),
                         "force_retry" to "false",
