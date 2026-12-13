@@ -1092,7 +1092,10 @@ class ReadActivityViewModel : ViewModel() {
                 ?: throw IllegalStateException("QuickNovel context is unavailable for AI translation.")
             val chapterIndex = spans.firstOrNull()?.index ?: 0
             val translatedList = AiTranslationManager(appContext).translate(
-                paragraphs = spans.map { it.text.toString() },
+                // Image-only spans are preserved by getFinalTranslatedText and should not consume AI tokens.
+                paragraphs = spans.map {
+                    if (it.text.getSpans<AsyncDrawableSpan>().isNotEmpty()) "" else it.text.toString()
+                },
                 from = mlFromLanguage,
                 to = mlToLanguage,
                 novelId = book.id.toString(),
