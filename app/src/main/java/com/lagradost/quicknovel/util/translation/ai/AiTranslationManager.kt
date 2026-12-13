@@ -113,7 +113,7 @@ class AiTranslationManager(context: Context) {
             if (chapter != null && chapter < chapterIndex && chapter >= chapterIndex - 3) chapter to summary else null
         }.sortedBy { it.first }.joinToString("\n") { (index, summary) -> "Chapter $index: $summary" }
         val cacheFile = currentCacheFile()
-        readCached(cacheFile)?.let { return it }
+        readCached(cacheFile, paragraphs)?.let { return it }
         val partialFile = File(cacheDirectory, "${cacheFile.name.removeSuffix(".json")}.partial.json")
 
         // Split by paragraph AND within oversized paragraphs. Some providers expose a
