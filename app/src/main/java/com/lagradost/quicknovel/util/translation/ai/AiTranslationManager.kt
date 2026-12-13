@@ -157,7 +157,7 @@ class AiTranslationManager(context: Context) {
                 appendLine("Paragraphs JSON:")
                 append(payload)
             }
-            val parsed = parseTranslations(request(apiKey, model, prompt, provider))
+            val parsed = parseTranslations(request(apiKey, model, prompt, provider), pendingBatch.map { it.first })
             val expectedIds = pendingBatch.map { it.first }.toSet()
             if (parsed.keys != expectedIds) {
                 throw IllegalStateException("${if (provider == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"} returned missing, extra or invalid chunk IDs. Retry this chapter.")
@@ -182,7 +182,7 @@ class AiTranslationManager(context: Context) {
                         translated[chunkIndex]
                             ?: throw IllegalStateException("Translation checkpoint is incomplete at paragraph $paragraphIndex.")
                     }
-                    .joinToString(" ")
+                    .joinToString("")
             }
         }
         writeCache(cacheFile, completed)
@@ -202,7 +202,7 @@ class AiTranslationManager(context: Context) {
                 if (boundary > start + MAX_CHUNK_CHARS / 2) end = boundary + 1
             }
             if (end <= start) end = minOf(start + MAX_CHUNK_CHARS, text.length)
-            parts.add(text.substring(start, end).trim())
+            parts.add(text.substring(start, end))
             start = end
         }
         return parts.filter { it.isNotEmpty() }
@@ -369,17 +369,51 @@ class AiTranslationManager(context: Context) {
         throw IllegalStateException("Gemini returned no text output.")
     }
 
-    private fun parseTranslations(raw: String): Map<Int, String> {
+    private fun parseTranslations(raw: String, expectedIds: List<Int>): Map<Int, String> {
+        // Cohere may omit IDs or serialize them as strings. Positional recovery is safe
+        // only when the response contains exactly one translation per requested chunk.
         val cleaned = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        val values = DataStore.mapper.readTree(cleaned).path("translations")
-        if (!values.isArray) throw IllegalStateException("Gemini returned an invalid translation format.")
-        val result = mutableMapOf<Int, String>()
-        values.forEach { item ->
-            val id = item.path("id").asInt(-1)
-            val text = item.path("text").asText("")
-            if (id >= 0 && result.put(id, text) != null) {
-                throw IllegalStateException("Gemini returned a duplicate paragraph id.")
+        val json = if (cleaned.startsWith("{") || cleaned.startsWith("[")) cleaned else {
+            val objectStart = cleaned.indexOf('{')
+            val objectEnd = cleaned.lastIndexOf('}')
+            val arrayStart = cleaned.indexOf('[')
+            val arrayEnd = cleaned.lastIndexOf(']')
+            when {
+                objectStart >= 0 && objectEnd > objectStart -> cleaned.substring(objectStart, objectEnd + 1)
+                arrayStart >= 0 && arrayEnd > arrayStart -> cleaned.substring(arrayStart, arrayEnd + 1)
+                else -> throw IllegalStateException("AI provider did not return JSON.")
             }
+        }
+        val root = try { DataStore.mapper.readTree(json) }
+        catch (error: Exception) {
+            throw IllegalStateException("AI provider returned malformed translation JSON: ${error.message?.take(180)}")
+        }
+        val values = if (root.isArray) root else root.path("translations")
+        if (!values.isArray) throw IllegalStateException("AI provider returned an invalid translation format.")
+        if (values.size() != expectedIds.size) {
+            throw IllegalStateException("AI provider returned ${values.size()} translations for ${expectedIds.size()} requested chunks. Retry can resume completed chunks.")
+        }
+        val items = values.toList()
+        if (items.none { it.has("id") }) {
+            return expectedIds.zip(items).associate { (id, item) ->
+                id to if (item.isTextual) item.asText() else item.path("text").asText("")
+            }
+        }
+        val result = linkedMapOf<Int, String>()
+        items.forEach { item ->
+            val node = item.path("id")
+            val id = when {
+                node.isIntegralNumber -> node.asInt()
+                node.isTextual -> node.asText().toIntOrNull() ?: -1
+                else -> -1
+            }
+            val value = item.path("text").asText("")
+            if (id < 0 || result.put(id, value) != null) {
+                throw IllegalStateException("AI provider returned duplicate or invalid chunk IDs.")
+            }
+        }
+        if (result.keys != expectedIds.toSet()) {
+            throw IllegalStateException("AI provider returned chunk IDs that do not match the requested batch.")
         }
         return result
     }
