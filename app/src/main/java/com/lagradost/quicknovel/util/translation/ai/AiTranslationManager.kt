@@ -87,6 +87,10 @@ class AiTranslationManager(context: Context) {
         var current = mutableListOf<Pair<Int, String>>()
         var currentLength = 0
         paragraphs.forEachIndexed { index, paragraph ->
+            if (paragraph.isBlank()) {
+                translated[index] = paragraph
+                return@forEachIndexed
+            }
             if (current.isNotEmpty() && currentLength + paragraph.length > MAX_BATCH_CHARS) {
                 batches.add(current)
                 current = mutableListOf()
