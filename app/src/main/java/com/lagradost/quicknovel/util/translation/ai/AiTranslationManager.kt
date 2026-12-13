@@ -251,7 +251,16 @@ class AiTranslationManager(context: Context) {
         }
     }
 
-    private suspend fun request(apiKey: String, model: String, prompt: String, provider: String): String {
+    private suspend fun request(
+        apiKey: String,
+        model: String,
+        prompt: String,
+        provider: String,
+        attemptedKeys: Set<String> = emptySet()
+    ): String {
+        // Read the currently selected key for every batch. This matters after an earlier
+        // batch automatically moved to another key in the same provider/model pool.
+        val selectedKey = AiTranslationSettings.getActiveProviderKey(appContext, provider) ?: apiKey
         var lastError: Exception? = null
         repeat(MAX_SERVER_RETRIES + 1) { attempt ->
             coroutineContext.ensureActive()
@@ -267,8 +276,8 @@ class AiTranslationManager(context: Context) {
                         connection.readTimeout = READ_TIMEOUT_MS
                         connection.doOutput = true
                         connection.setRequestProperty("Content-Type", "application/json")
-                        if (isCohere) connection.setRequestProperty("Authorization", "Bearer $apiKey")
-                        else connection.setRequestProperty("x-goog-api-key", apiKey)
+                        if (isCohere) connection.setRequestProperty("Authorization", "Bearer $selectedKey")
+                        else connection.setRequestProperty("x-goog-api-key", selectedKey)
                         val bodyObject: Any = if (isCohere) {
                             mapOf("model" to model, "messages" to listOf(mapOf("role" to "user", "content" to prompt)))
                         } else {
@@ -295,6 +304,13 @@ class AiTranslationManager(context: Context) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (quota: AiQuotaExceededException) {
+                // Retry this exact request with another configured key for the same provider
+                // and model. Never switch providers or models implicitly.
+                val tried = attemptedKeys + selectedKey
+                val nextKey = AiTranslationSettings.nextProviderKey(appContext, provider, tried)
+                if (nextKey != null) {
+                    return request(nextKey, model, prompt, provider, tried)
+                }
                 throw quota
             } catch (error: Exception) {
                 lastError = error
