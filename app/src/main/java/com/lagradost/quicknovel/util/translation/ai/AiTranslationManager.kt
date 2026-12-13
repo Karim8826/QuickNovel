@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -32,6 +34,17 @@ class AiTranslationManager(context: Context) {
         novelId: String,
         chapterIndex: Int,
         progress: suspend (Int, Int) -> Unit = { _, _ -> }
+    ): List<String> = translationMutex.withLock {
+        translateLocked(paragraphs, from, to, novelId, chapterIndex, progress)
+    }
+
+    private suspend fun translateLocked(
+        paragraphs: List<String>,
+        from: String,
+        to: String,
+        novelId: String,
+        chapterIndex: Int,
+        progress: suspend (Int, Int) -> Unit
     ): List<String> {
         if (paragraphs.isEmpty()) return emptyList()
         val apiKey = AiTranslationSettings.getActiveKey(appContext)
@@ -301,6 +314,9 @@ class AiTranslationManager(context: Context) {
     private class RetryableAiException(message: String) : Exception(message)
 
     companion object {
+        // One request at a time prevents concurrent chapter loads from racing glossary updates
+        // or exhausting a free-tier request-per-minute limit.
+        private val translationMutex = Mutex()
         private const val MAX_BATCH_CHARS = 4500
         private const val MAX_ANALYSIS_CHARS = 18000
         private const val MAX_GLOSSARY_ENTRIES = 100
