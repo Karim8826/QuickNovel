@@ -71,6 +71,7 @@ import com.lagradost.quicknovel.util.Coroutines.ioSafe
 import com.lagradost.quicknovel.util.Coroutines.runOnMainThread
 import com.lagradost.quicknovel.util.translation.TranslationManager
 import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
+import com.lagradost.quicknovel.util.translation.ai.AiTranslationManager
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
 import io.noties.markwon.MarkwonConfiguration
@@ -595,6 +596,11 @@ class ReadActivityViewModel : ViewModel() {
         )
         set(value) = setKey(EPUB_CURRENT_ML, book.title(), value)
 
+    /** AI is an independent, per-novel option; legacy Offline/Online settings remain untouched. */
+    var aiTranslationEnabled: Boolean
+        get() = getKey<Boolean>("ai_translation_enabled", book.id.toString()) ?: false
+        set(value) = setKey("ai_translation_enabled", book.id.toString(), value)
+
     private val _chapterData: MutableLiveData<ChapterUpdate> =
         MutableLiveData<ChapterUpdate>(null)
     val chapter: LiveData<ChapterUpdate> = _chapterData
@@ -1080,6 +1086,24 @@ class ReadActivityViewModel : ViewModel() {
         spans: ArrayList<TextSpan>,
         loading: suspend (Triple<Int, Int, Int>) -> Unit
     ): Pair<Spanned, ArrayList<TextSpan>> {
+        // Keep AI on its own cache and manager. The legacy translator/cache path below is unchanged.
+        if (aiTranslationEnabled) {
+            val appContext = context?.applicationContext
+                ?: throw IllegalStateException("QuickNovel context is unavailable for AI translation.")
+            val chapterIndex = spans.firstOrNull()?.index ?: 0
+            val translatedList = AiTranslationManager(appContext).translate(
+                paragraphs = spans.map { it.text.toString() },
+                from = mlFromLanguage,
+                to = mlToLanguage,
+                novelId = book.id.toString(),
+                chapterIndex = chapterIndex,
+                progress = { progress, total ->
+                    loading.invoke(Triple(chapterIndex, progress, total))
+                }
+            )
+            return getFinalTranslatedText(spans, translatedList)
+        }
+
         try {
             val currentSettings = mlSettings
             if (spans.isEmpty() || currentSettings.isInvalid()) return text to spans
@@ -1140,6 +1164,7 @@ class ReadActivityViewModel : ViewModel() {
 
     @Throws
     suspend fun requireMLDownload(): Boolean {
+        if (aiTranslationEnabled) return false
         val settings = MLSettings(from = mlFromLanguage, to = mlToLanguage, agent = currentAgent)
         if (settings.isInvalid() || settings.agent != TranslatorAgents.OFFLINE) {
             return false
@@ -1220,7 +1245,7 @@ class ReadActivityViewModel : ViewModel() {
         try {
             translationManager.release()
 
-            if (settings.isValid() && settings.agent == TranslatorAgents.OFFLINE) {
+            if (!aiTranslationEnabled && settings.isValid() && settings.agent == TranslatorAgents.OFFLINE) {
                 translationManager.prepareModel(
                     settings.from,
                     settings.to,
