@@ -197,7 +197,7 @@ class AiTranslationManager(context: Context) {
             $boundedText
         """.trimIndent()
         // Network and quota errors must not be swallowed; only malformed context JSON is optional.
-        val response = request(apiKey, model, prompt)
+        val response = request(apiKey, model, prompt, provider)
         val root = try {
             DataStore.mapper.readTree(response)
         } catch (_: Exception) {
