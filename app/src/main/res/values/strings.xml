@@ -284,6 +284,8 @@
     <string name="sleep_format_stop">TTS will stop in %d min</string>
     <string name="google_translate">Google translate</string>
     <string name="online_translate">Online translation</string>
+    <string name="ai_translation_enable">AI chapter translation (Gemini)</string>
+    <string name="ai_translation_setup">AI translation setup &amp; step-by-step guide</string>
     <string name="translate_from">Translate from language</string>
     <string name="translate_to">Translate to language</string>
     <string name="toWhatLanguague">-></string>
