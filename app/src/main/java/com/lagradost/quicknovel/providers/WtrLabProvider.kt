@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.quicknovel.ChapterData
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.HeadMainPageResponse
@@ -715,9 +716,9 @@ object WtrLabProvider : MainAPI() {
     object LoadJsonResponse2 {
 
         data class Root(
-            // val success: Boolean,
-            // val chapter: Chapter,
-            val data: Data,
+            val data: Data? = null,
+            @JsonProperty("content_url")
+            val contentUrl: String? = null,
         )
 
         data class Chapter(
@@ -735,7 +736,7 @@ object WtrLabProvider : MainAPI() {
             val chapterId: Long,
             val status: Long,
             */
-            val data: Data2,
+            val data: Data2? = null,
             /*@JsonProperty("created_at")
             val createdAt: String,
             val language: String,*/
