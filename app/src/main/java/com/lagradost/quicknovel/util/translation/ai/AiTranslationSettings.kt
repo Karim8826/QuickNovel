@@ -45,6 +45,47 @@ object AiTranslationSettings {
     fun hasActiveProviderKey(context: Context): Boolean =
         if (getProvider(context) == PROVIDER_COHERE) !getActiveCohereKey(context).isNullOrBlank()
         else hasKey(context)
+    /** Returns the configured credential pool for one provider. */
+    fun getProviderKeys(context: Context, provider: String): List<String> =
+        if (provider == PROVIDER_COHERE) getCohereKeys(context) else getKeys(context)
+
+    fun getActiveProviderKey(context: Context, provider: String): String? =
+        if (provider == PROVIDER_COHERE) getActiveCohereKey(context) else getActiveKey(context)
+
+    fun getActiveProviderKeyIndex(context: Context, provider: String): Int {
+        val prefs = preferences(context)
+        val keys = getProviderKeys(context, provider)
+        if (keys.isEmpty()) return 0
+        val keyName = if (provider == PROVIDER_COHERE) ACTIVE_COHERE_KEY else ACTIVE_KEY
+        return prefs.getInt(keyName, 0).coerceIn(keys.indices)
+    }
+
+    fun setActiveProviderKeyIndex(context: Context, provider: String, index: Int) {
+        val keys = getProviderKeys(context, provider)
+        if (keys.isEmpty()) return
+        val keyName = if (provider == PROVIDER_COHERE) ACTIVE_COHERE_KEY else ACTIVE_KEY
+        preferences(context).edit().putInt(keyName, index.coerceIn(keys.indices)).apply()
+    }
+
+    /**
+     * Advances to another explicitly configured key for the same provider/model.
+     * Returns null when every configured key has already been attempted.
+     */
+    fun nextProviderKey(context: Context, provider: String, attempted: Set<String>): String? {
+        val keys = getProviderKeys(context, provider)
+        if (keys.size < 2) return null
+        val current = getActiveProviderKeyIndex(context, provider)
+        for (offset in 1..keys.size) {
+            val index = (current + offset) % keys.size
+            val candidate = keys[index]
+            if (candidate !in attempted) {
+                setActiveProviderKeyIndex(context, provider, index)
+                return candidate
+            }
+        }
+        return null
+    }
+
     const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
     private fun preferences(context: Context) =
