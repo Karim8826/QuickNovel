@@ -953,7 +953,7 @@ private fun WtrLabSettingsPreference() {
                     Text("Account: $status")
                     TextButton(onClick = {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wtr-lab.com/en")))
-                    }) { Text("Open WTR-LAB sign-in page") }
+                    }) { Text("Open WTR-LAB") }
                     OutlinedTextField(
                         value = signInLink,
                         onValueChange = { signInLink = it; error = "" },
