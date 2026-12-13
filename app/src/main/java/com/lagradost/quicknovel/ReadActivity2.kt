@@ -99,61 +99,73 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     }
 
     private fun showAiTranslationSettings() {
+        val providers = arrayOf(
+            "Gemini (Google AI Studio — free tier, eligibility varies)",
+            "Cohere North Small Translate (free trial, 1,000 calls/month)"
+        )
+        val selected = if (AiTranslationSettings.getProvider(this) == AiTranslationSettings.PROVIDER_COHERE) 1 else 0
+        AlertDialog.Builder(this, R.style.AlertDialogCustom)
+            .setTitle("Choose AI translation provider")
+            .setSingleChoiceItems(providers, selected) { dialog, which ->
+                val provider = if (which == 1) AiTranslationSettings.PROVIDER_COHERE
+                    else AiTranslationSettings.PROVIDER_GEMINI
+                AiTranslationSettings.setProvider(this, provider)
+                dialog.dismiss()
+                showAiProviderKeySettings(provider)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showAiProviderKeySettings(provider: String) {
+        val isCohere = provider == AiTranslationSettings.PROVIDER_COHERE
+        val providerName = if (isCohere) "Cohere" else "Gemini"
+        val existingKeys = if (isCohere) AiTranslationSettings.getCohereKeys(this)
+            else AiTranslationSettings.getKeys(this)
         val keyEditor = android.widget.EditText(this).apply {
-            minLines = 4
-            maxLines = 8
+            minLines = 3
+            maxLines = 7
             setSingleLine(false)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            setText(AiTranslationSettings.getKeys(this@ReadActivity2).joinToString("\n"))
-            hint = "Paste one Gemini API key per line"
+            setText(existingKeys.joinToString("\\n"))
+            hint = "Paste one $providerName trial API key per line"
         }
-
+        val instructions = if (isCohere) {
+            "Step 1: Open Cohere Dashboard and create a free account.\\n" +
+                "Step 2: Create a Trial API key (not a Production key).\\n" +
+                "Step 3: Paste your trial key below.\\n" +
+                "Step 4: Save, enable AI Translation for this novel, and apply.\\n\\n" +
+                "North Small Translate is free on trial keys until the 1,000-call monthly limit is reached; Chat is limited to 20 requests/minute. No paid fallback is used. Do not enter payment details or upgrade.\\n" +
+                "Keys are encrypted on this device and excluded from Android backups. Chapter text, glossary and summaries are sent to Cohere for translation."
+        } else {
+            "Step 1: Open Google AI Studio and sign in.\\n" +
+                "Step 2: Create an API key for an eligible free-tier project.\\n" +
+                "Step 3: Paste the key below.\\n" +
+                "Step 4: Keep the project unbilled. Do not enable Cloud Billing.\\n" +
+                "Step 5: Enable AI translation for this novel, then tap Apply.\\n\\n" +
+                "Google may restrict free-tier access by project/account. Multiple keys in one project do not multiply quota. QuickNovel will not switch keys to bypass limits. Keys are encrypted on this device and excluded from Android backups."
+        }
         AlertDialog.Builder(this, R.style.AlertDialogCustom)
-            .setTitle("Set up free Gemini AI translation")
-            .setMessage(
-                "Step 1: Open Google AI Studio and sign in.\n" +
-                    "Step 2: Create an API key for your own Google Cloud project.\n" +
-                    "Step 3: Paste the key below. Add one key per line if you manage separate projects.\n" +
-                    "Step 4: Keep the project on the unbilled Free Tier. Do not enable Cloud Billing. QuickNovel cannot inspect or control billing settings.\n" +
-                    "Step 5: Enable AI translation for this novel, then tap Apply.\n\n" +
-                    "Only the selected key is used. A quota error will not trigger automatic key rotation. " +
-                    "Multiple keys in one Google Cloud project do not multiply its quota. Only add keys/projects you are authorized to use; do not switch accounts to evade provider limits. " +
-                    "Keys are encrypted on this device and excluded from Android backups. Chapter text, glossary and summaries are sent to Google for translation."
-            )
+            .setTitle("Set up $providerName AI translation")
+            .setMessage(instructions)
             .setView(keyEditor)
             .setPositiveButton("Save keys") { _, _ ->
                 val keys = keyEditor.text.toString().lineSequence().toList()
-                AiTranslationSettings.saveKeys(this@ReadActivity2, keys)
-                val saved = AiTranslationSettings.getKeys(this@ReadActivity2)
-                showToast(if (saved.isEmpty()) "AI keys cleared" else "Saved ${saved.size} Gemini key(s)")
-                if (saved.isNotEmpty()) {
-                    val active = AiTranslationSettings.getActiveKeyIndex(this@ReadActivity2)
-                    AlertDialog.Builder(this@ReadActivity2, R.style.AlertDialogCustom)
-                        .setTitle("Select active Gemini key")
-                        .setSingleChoiceItems(
-                            saved.mapIndexed { index, _ -> "Google project key ${index + 1}" }.toTypedArray(),
-                            active
-                        ) { dialog, which ->
-                            AiTranslationSettings.setActiveKeyIndex(this@ReadActivity2, which)
-                            dialog.dismiss()
-                        }
-                        .setNegativeButton("Keep first key", null)
-                        .show()
-                } else {
-                    viewModel.aiTranslationEnabled = false
-                }
+                if (isCohere) AiTranslationSettings.saveCohereKeys(this, keys)
+                else AiTranslationSettings.saveKeys(this, keys)
+                val saved = if (isCohere) AiTranslationSettings.getCohereKeys(this)
+                    else AiTranslationSettings.getKeys(this)
+                showToast(if (saved.isEmpty()) "$providerName keys cleared" else "Saved ${saved.size} $providerName key(s)")
+                if (saved.isEmpty()) viewModel.aiTranslationEnabled = false
             }
-            .setNeutralButton("Open Google AI Studio") { _, _ ->
-                startActivity(
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        android.net.Uri.parse("https://aistudio.google.com/app/apikey")
-                    )
-                )
+            .setNeutralButton(if (isCohere) "Open Cohere Dashboard" else "Open Google AI Studio") { _, _ ->
+                val url = if (isCohere) "https://dashboard.cohere.com/api-keys"
+                    else "https://aistudio.google.com/app/apikey"
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
             }
-            .setNegativeButton("Close", null)
+            .setNegativeButton("Back") { _, _ -> showAiTranslationSettings() }
             .show()
     }
 
@@ -1438,7 +1450,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
 
             binding.readAiTranslationSwitch.isChecked = viewModel.aiTranslationEnabled
             binding.readAiTranslationSwitch.setOnCheckedChangeListener { _, isChecked ->
-                if (isChecked && !AiTranslationSettings.hasKey(this@ReadActivity2)) {
+                if (isChecked && !AiTranslationSettings.hasActiveProviderKey(this@ReadActivity2)) {
                     viewModel.aiTranslationEnabled = false
                     binding.readAiTranslationSwitch.isChecked = false
                     showAiTranslationSettings()
@@ -1517,7 +1529,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             val mlSettings = viewModel.mlSettings
 
             if (viewModel.aiTranslationEnabled) {
-                binding.readMlTitle.text = "AI Translation (Gemini)"
+                binding.readMlTitle.text = "AI Translation (${if (AiTranslationSettings.getProvider(this@ReadActivity2) == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"})"
             } else if (mlSettings.isInvalid()) {
                 binding.readMlTitle.setText(R.string.google_translate)
             } else {
