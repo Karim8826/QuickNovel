@@ -309,7 +309,7 @@ class AiTranslationManager(context: Context) {
         if (isCohere) {
             val content = root.path("message").path("content")
             if (content.isArray) {
-                val text = content.mapNotNull { it.path("text").asText("").takeIf(String::isNotBlank) }
+                val text = content.mapNotNull { it.path("text").asText("").takeIf { value -> value.isNotBlank() } }
                     .joinToString("\\n")
                 if (text.isNotBlank()) return text
             }
