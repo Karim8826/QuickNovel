@@ -87,10 +87,7 @@ class AiTranslationManager(context: Context) {
         var current = mutableListOf<Pair<Int, String>>()
         var currentLength = 0
         paragraphs.forEachIndexed { index, paragraph ->
-            if (paragraph.isBlank()) {
-                translated[index] = paragraph
-                return@forEachIndexed
-            }
+            if (paragraph.isBlank()) return@forEachIndexed
             if (current.isNotEmpty() && currentLength + paragraph.length > MAX_BATCH_CHARS) {
                 batches.add(current)
                 current = mutableListOf()
@@ -103,6 +100,9 @@ class AiTranslationManager(context: Context) {
 
         val translated = readPartialCache(partialFile, paragraphs.size)
             ?: MutableList<String?>(paragraphs.size) { null }
+        paragraphs.forEachIndexed { index, paragraph ->
+            if (paragraph.isBlank()) translated[index] = paragraph
+        }
         val glossaryText = novelContext.glossary.entries.take(MAX_GLOSSARY_ENTRIES)
             .joinToString("\n") { (source, target) -> "$source = $target" }
         val total = batches.size
