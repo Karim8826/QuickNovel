@@ -1491,7 +1491,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 ioSafe {
                     try {
                         if (viewModel.aiTranslationEnabled) {
-                            if (!AiTranslationSettings.hasKey(this@ReadActivity2)) {
+                            if (!AiTranslationSettings.hasActiveProviderKey(this@ReadActivity2)) {
                                 runOnUiThread { showAiTranslationSettings() }
                                 return@ioSafe
                             }
