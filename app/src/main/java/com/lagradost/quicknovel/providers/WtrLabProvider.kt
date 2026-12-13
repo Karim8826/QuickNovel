@@ -366,7 +366,15 @@ object WtrLabProvider : MainAPI() {
         val token = uri.getQueryParameter("token")?.takeIf { it.isNotBlank() }
             ?: throw ErrorLoadingException("The email link does not contain a sign-in token")
         val verifyUrl = "$mainUrl/api/auth/magic-link/verify?token=${java.net.URLEncoder.encode(token, "UTF-8")}&callbackURL=%2F"
-        app.get(verifyUrl, headers = mapOf("Accept" to "application/json,text/html,*/*", "Referer" to mainUrl))
+        val verify = app.get(verifyUrl, headers = mapOf("Accept" to "application/json,text/html,*/*", "Referer" to mainUrl))
+        val verifyJson = runCatching { parseJson<JsonNode>(verify.text) }.getOrNull()
+        if (verifyJson?.has("success") == true && !verifyJson.path("success").asBoolean()) {
+            throw ErrorLoadingException(verifyJson.path("message").asText(
+                verifyJson.path("error").asText("WTR-LAB rejected the one-time sign-in link")))
+        }
+        if (verifyJson?.hasNonNull("error") == true) {
+            throw ErrorLoadingException(verifyJson.path("error").asText())
+        }
         val status = refreshSessionStatus(context)
         if (!status.startsWith("Signed in")) throw ErrorLoadingException(status)
         return "WTR-LAB sign-in successful"
