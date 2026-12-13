@@ -180,6 +180,22 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:text="@string/online_translate" />
+
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/read_ai_translation_switch"
+                    style="@style/WhiteCheckmark"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/ai_translation_enable" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/read_ai_translation_settings"
+                    style="@style/BlackButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/ai_translation_setup"
+                    app:icon="@drawable/translate_24px" />
             </LinearLayout>
 
             <!-- Tab 2: Voice -->
