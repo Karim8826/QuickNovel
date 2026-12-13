@@ -941,6 +941,13 @@ private fun WtrLabSettingsPreference() {
             showNotice = WtrLabProvider.getShowTranslationNotice(context)
             error = ""
             showDialog = true
+            scope.launch {
+                try {
+                    status = withContext(Dispatchers.IO) { WtrLabProvider.refreshSessionStatus(context) }
+                } catch (_: Exception) {
+                    status = "Session status unavailable"
+                }
+            }
         }
     )
     if (showDialog) {
@@ -951,6 +958,18 @@ private fun WtrLabSettingsPreference() {
             text = {
                 Column {
                     Text("Account: $status")
+                    TextButton(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            try {
+                                status = withContext(Dispatchers.IO) { WtrLabProvider.refreshSessionStatus(context) }
+                            } catch (e: Exception) {
+                                status = "Session check failed: ${e.message ?: "network error"}"
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }) { Text("Refresh session status") }
                     TextButton(onClick = {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wtr-lab.com/en")))
                     }) { Text("Open WTR-LAB") }
