@@ -17,7 +17,6 @@ import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.UserReview
 import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.network.WebViewResolver
-import com.lagradost.quicknovel.network.utils.CookiesUtils
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newReview
 import com.lagradost.quicknovel.newSearchResponse
@@ -25,7 +24,13 @@ import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.util.AppUtils.parseJson
 import com.lagradost.quicknovel.util.CommonHeaders
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import org.json.JSONArray
+import org.json.JSONObject
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -249,6 +254,79 @@ object WtrLabProvider : MainAPI() {
     }
 
     private const val PREFS = "wtr_lab_settings"
+    private const val COOKIE_PREFS = "wtr_lab_secure_cookies"
+    @Volatile private var cookieJarInstalled = false
+
+    private fun secureCookiePrefs(context: Context) =
+        EncryptedSharedPreferences.create(
+            context.applicationContext,
+            COOKIE_PREFS,
+            MasterKey.Builder(context.applicationContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build(),
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+
+    private class WtrLabCookieJar(context: Context) : CookieJar {
+        private val prefs = secureCookiePrefs(context)
+
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            val existing = readCookies()
+                .filterNot { old -> cookies.any { it.name == old.name && it.domain == old.domain && it.path == old.path } }
+                .toMutableList()
+            existing += cookies.filter { it.expiresAt > System.currentTimeMillis() }
+            val array = JSONArray()
+            existing.forEach { cookie ->
+                array.put(JSONObject()
+                    .put("name", cookie.name)
+                    .put("value", cookie.value)
+                    .put("domain", cookie.domain)
+                    .put("path", cookie.path)
+                    .put("expiresAt", cookie.expiresAt)
+                    .put("secure", cookie.secure)
+                    .put("httpOnly", cookie.httpOnly)
+                    .put("hostOnly", cookie.hostOnly))
+            }
+            prefs.edit().putString("cookies", array.toString()).apply()
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> =
+            readCookies().filter { it.expiresAt > System.currentTimeMillis() && it.matches(url) }
+
+        fun clear() { prefs.edit().remove("cookies").apply() }
+
+        private fun readCookies(): List<Cookie> {
+            val array = runCatching { JSONArray(prefs.getString("cookies", "[]")) }.getOrNull() ?: return emptyList()
+            return (0 until array.length()).mapNotNull { index ->
+                runCatching {
+                    val item = array.getJSONObject(index)
+                    val builder = Cookie.Builder()
+                        .name(item.getString("name"))
+                        .value(item.getString("value"))
+                        .path(item.optString("path", "/"))
+                        .expiresAt(item.optLong("expiresAt", Long.MAX_VALUE))
+                    val domain = item.getString("domain")
+                    if (item.optBoolean("hostOnly", false)) builder.hostOnlyDomain(domain) else builder.domain(domain)
+                    if (item.optBoolean("secure")) builder.secure()
+                    if (item.optBoolean("httpOnly")) builder.httpOnly()
+                    builder.build()
+                }.getOrNull()
+            }
+        }
+    }
+
+    private fun ensureCookieJar(context: Context) {
+        if (cookieJarInstalled) return
+        synchronized(this) {
+            if (cookieJarInstalled) return
+            val requests = MainActivity.appWithInterceptor
+            requests.baseClient = requests.baseClient.newBuilder()
+                .cookieJar(WtrLabCookieJar(context.applicationContext))
+                .build()
+            cookieJarInstalled = true
+        }
+    }
     private const val KEY_MODE = "translation_mode"
     private const val KEY_FALLBACK = "fallback_to_web"
     private const val KEY_NOTICE = "show_translation_notice"
@@ -278,6 +356,7 @@ object WtrLabProvider : MainAPI() {
     }
 
     suspend fun redeemMagicLink(context: Context, rawLink: String): String {
+        ensureCookieJar(context)
         val uri = runCatching { Uri.parse(rawLink.trim()) }.getOrNull()
             ?: throw ErrorLoadingException("Invalid sign-in link")
         if (uri.scheme != "https" || !(uri.host == "wtr-lab.com" || uri.host?.endsWith(".wtr-lab.com") == true)) {
@@ -304,7 +383,7 @@ object WtrLabProvider : MainAPI() {
             .getString(KEY_SIGNED_IN, "Not signed in") ?: "Not signed in"
 
     fun signOut(context: Context) {
-        CookiesUtils.clearCookiesForHost(mainUrl.toHttpUrl())
+        WtrLabCookieJar(context).clear()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_SIGNED_IN).apply()
     }
 
@@ -334,6 +413,7 @@ object WtrLabProvider : MainAPI() {
     }
 
     private suspend fun getChapterText(url: String): String {
+        ensureCookieJar(appContextForSettings())
         val doc = app.get(url).document
         val jsonNode = doc.selectFirst("#__NEXT_DATA__")
         val json = jsonNode?.data() ?: throw ErrorLoadingException("No chapter metadata")
