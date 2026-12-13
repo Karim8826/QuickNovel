@@ -1,5 +1,7 @@
 package com.lagradost.quicknovel.providers
 
+import android.content.Context
+import android.net.Uri
 import android.util.Base64
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.quicknovel.ChapterData
@@ -21,7 +23,6 @@ import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.util.AppUtils.parseJson
 import com.lagradost.quicknovel.util.CommonHeaders
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -244,56 +245,138 @@ object WtrLabProvider : MainAPI() {
         } ?: emptyList()
     }
 
+    private const val PREFS = "wtr_lab_settings"
+    private const val KEY_MODE = "translation_mode"
+    private const val KEY_FALLBACK = "fallback_to_web"
+    private const val KEY_NOTICE = "show_translation_notice"
+    private const val KEY_SIGNED_IN = "last_signed_in_label"
+
+    fun getTranslationMode(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MODE, "ai")?.takeIf { it in setOf("ai", "webplus", "web") } ?: "ai"
+
+    fun setTranslationMode(context: Context, mode: String) {
+        require(mode in setOf("ai", "webplus", "web"))
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODE, mode).apply()
+    }
+
+    fun getFallbackToWeb(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FALLBACK, true)
+
+    fun setFallbackToWeb(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_FALLBACK, enabled).apply()
+    }
+
+    fun getShowTranslationNotice(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_NOTICE, true)
+
+    fun setShowTranslationNotice(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_NOTICE, enabled).apply()
+    }
+
+    suspend fun redeemMagicLink(context: Context, rawLink: String): String {
+        val uri = runCatching { Uri.parse(rawLink.trim()) }.getOrNull()
+            ?: throw ErrorLoadingException("Invalid sign-in link")
+        if (uri.scheme != "https" || !(uri.host == "wtr-lab.com" || uri.host?.endsWith(".wtr-lab.com") == true)) {
+            throw ErrorLoadingException("Only HTTPS links from wtr-lab.com are accepted")
+        }
+        val token = uri.getQueryParameter("token")?.takeIf { it.isNotBlank() }
+            ?: throw ErrorLoadingException("The email link does not contain a sign-in token")
+        val verifyUrl = "$mainUrl/api/auth/magic-link/verify?token=${java.net.URLEncoder.encode(token, "UTF-8")}&callbackURL=%2F"
+        val response = app.get(verifyUrl, headers = mapOf("Accept" to "application/json,text/html,*/*", "Referer" to mainUrl))
+        if (!response.isSuccessful) throw ErrorLoadingException("WTR-LAB sign-in failed (HTTP ${response.code})")
+        val session = app.get("$mainUrl/api/auth/get-session", headers = mapOf("Accept" to "application/json"))
+        if (!session.isSuccessful || !session.text.contains("\"user\"")) {
+            throw ErrorLoadingException("WTR-LAB did not confirm a signed-in session")
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_SIGNED_IN, "Signed in — session verified").apply()
+        return "WTR-LAB sign-in successful"
+    }
+
+    fun getSavedSignInLabel(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_SIGNED_IN, "Not signed in") ?: "Not signed in"
+
+    fun signOut(context: Context) {
+        CookiesUtils.clearCookiesForHost(mainUrl.toHttpUrl())
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_SIGNED_IN).apply()
+    }
+
     override suspend fun loadHtml(url: String): String? {
-        val urlWithService = if (url.contains("?")) "$url&service=web" else "$url?service=web"
-        repeat(3){
+        var lastError: Exception? = null
+        repeat(2) {
             try {
-                val chapter = getChapterText(urlWithService)
-                return chapter
+                return getChapterText(url)
             } catch (e: Exception) {
-                CookiesUtils.clearCookiesForHost(mainUrl.toHttpUrl())
-                WebViewResolver(scriptToFinish = """
-                             (function() {
-                                 clearInterval(checkInterval);
-                                 var checkInterval = setInterval(function() {
-                                     var element = document.querySelector("div.chapter-body");
-                                     var firstLine = element ? element.querySelector("div[data-line]") : null;
-                                     if (firstLine && firstLine.innerText.trim().length > 0) {
-                                         clearInterval(checkInterval);
-                                         NativeAndroid.onElementFound(element.innerHTML);
-                                     }
-                                 }, 1000);
-                                 setTimeout(function() { clearInterval(checkInterval); }, 30000);
-                             })();
-                         """.trimIndent()).getHtml(
-                    url = urlWithService,
-                )
+                lastError = e
             }
         }
-        return null
+        // Do not clear the shared cookie jar on a chapter error: doing so logs the user out.
+        return WebViewResolver(scriptToFinish = """
+            (function() {
+                var checkInterval = setInterval(function() {
+                    var element = document.querySelector("div.chapter-body");
+                    var firstLine = element ? element.querySelector("div[data-line]") : null;
+                    if (firstLine && firstLine.innerText.trim().length > 0) {
+                        clearInterval(checkInterval);
+                        NativeAndroid.onElementFound(element.innerHTML);
+                    }
+                }, 1000);
+                setTimeout(function() { clearInterval(checkInterval); }, 30000);
+            })();
+        """.trimIndent()).getHtml(url = url) ?: throw (lastError ?: ErrorLoadingException("Could not load WTR-LAB chapter"))
     }
 
-    private suspend fun getChapterText(url:String): String{
+    private suspend fun getChapterText(url: String): String {
         val doc = app.get(url).document
         val jsonNode = doc.selectFirst("#__NEXT_DATA__")
-        val json = jsonNode?.data() ?: throw ErrorLoadingException("No content")
+        val json = jsonNode?.data() ?: throw ErrorLoadingException("No chapter metadata")
         val chaptersJson = parseJson<LoadJsonResponse.Root>(json)
         val chapter = chaptersJson.props.pageProps.serie
-
-        val root = app.post(
-            url = "$mainUrl/api/reader/get", data = mapOf(
-                "chapter_id" to chapter.chapter.id.toString(),
-                "chapter_no" to chapter.serieData.slug,
-                "force_retry" to "false",
-                "language" to "en",
-                "raw_id" to chapter.serieData.rawId.toString(),
-                "retry" to "false",
-                "translate" to "web",
-            )
-        ).parsed<LoadJsonResponse2.Root>()
-        val paragraphs = decryptContent(root.data.data.body)
-        return paragraphs.joinToString(separator = "") { "<p>$it</p>" }
+        val context = appContextForSettings()
+        val preferred = getTranslationMode(context)
+        val modes = if (getFallbackToWeb(context) && preferred != "web") listOf(preferred, "web") else listOf(preferred)
+        val errors = mutableListOf<String>()
+        var root: LoadJsonResponse2.Root? = null
+        var usedMode: String? = null
+        for (mode in modes) {
+            try {
+                val response = app.post(
+                    url = "$mainUrl/api/reader/get",
+                    data = mapOf(
+                        "chapter_id" to chapter.chapter.id.toString(),
+                        "chapter_no" to chapter.chapter.order.toString(),
+                        "force_retry" to "false",
+                        "language" to "en",
+                        "raw_id" to chapter.chapter.rawId.toString(),
+                        "retry" to "false",
+                        "translate" to mode,
+                    )
+                ).parsed<LoadJsonResponse2.Root>()
+                if (response.data.data.body.isBlank()) {
+                    errors += "$mode returned an empty chapter"
+                    continue
+                }
+                root = response
+                usedMode = mode
+                break
+            } catch (e: Exception) {
+                errors += "$mode: ${e.message ?: "request failed"}"
+            }
+        }
+        val result = root ?: throw ErrorLoadingException("WTR-LAB could not load this chapter: ${errors.joinToString("; ")}")
+        val paragraphs = decryptContent(result.data.data.body)
+        if (paragraphs.isEmpty()) throw ErrorLoadingException("WTR-LAB returned no readable paragraphs")
+        val label = when (usedMode) { "ai" -> "AI"; "webplus" -> "Web+"; else -> "Web" }
+        val notice = if (getShowTranslationNotice(context)) "<p><small>Translation: $label · WTR-LAB</small></p>" else ""
+        return notice + paragraphs.joinToString(separator = "") { "<p>$it</p>" }
     }
+
+    private fun appContextForSettings(): Context =
+        com.lagradost.quicknovel.CommonActivity.activity
+            ?: throw ErrorLoadingException("App context is unavailable")
+
     fun decryptContent(encryptedText: String): List<String> {
         if (encryptedText.isEmpty()) return emptyList()
 
