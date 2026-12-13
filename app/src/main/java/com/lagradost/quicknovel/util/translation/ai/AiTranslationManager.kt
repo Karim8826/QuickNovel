@@ -8,7 +8,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -34,8 +33,13 @@ class AiTranslationManager(context: Context) {
         novelId: String,
         chapterIndex: Int,
         progress: suspend (Int, Int) -> Unit = { _, _ -> }
-    ): List<String> = translationMutex.withLock {
-        translateLocked(paragraphs, from, to, novelId, chapterIndex, progress)
+    ): List<String> {
+        translationMutex.lock()
+        try {
+            return translateLocked(paragraphs, from, to, novelId, chapterIndex, progress)
+        } finally {
+            translationMutex.unlock()
+        }
     }
 
     private suspend fun translateLocked(
