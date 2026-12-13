@@ -123,19 +123,19 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         val existingKeys = if (isCohere) AiTranslationSettings.getCohereKeys(this)
             else AiTranslationSettings.getKeys(this)
         val keyEditor = android.widget.EditText(this).apply {
-            minLines = 3
-            maxLines = 7
-            setSingleLine(false)
+            minLines = if (isCohere) 1 else 3
+            maxLines = if (isCohere) 1 else 7
+            setSingleLine(isCohere)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             setText(existingKeys.joinToString("\\n"))
-            hint = "Paste one $providerName trial API key per line"
+            hint = if (isCohere) "Paste your Cohere trial API key" else "Paste one Gemini API key per line"
         }
         val instructions = if (isCohere) {
             "Step 1: Open Cohere Dashboard and create a free account.\\n" +
                 "Step 2: Create a Trial API key (not a Production key).\\n" +
-                "Step 3: Paste your trial key below.\\n" +
+                "Step 3: Paste your Cohere trial key below.\\n" +
                 "Step 4: Save, enable AI Translation for this novel, and apply.\\n\\n" +
                 "North Small Translate is free on trial keys until the 1,000-call monthly limit is reached; Chat is limited to 20 requests/minute. No paid fallback is used. Do not enter payment details or upgrade.\\n" +
                 "Keys are encrypted on this device and excluded from Android backups. Chapter text, glossary and summaries are sent to Cohere for translation."
