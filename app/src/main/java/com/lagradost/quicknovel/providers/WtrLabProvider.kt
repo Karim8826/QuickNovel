@@ -286,10 +286,12 @@ object WtrLabProvider : MainAPI() {
         val token = uri.getQueryParameter("token")?.takeIf { it.isNotBlank() }
             ?: throw ErrorLoadingException("The email link does not contain a sign-in token")
         val verifyUrl = "$mainUrl/api/auth/magic-link/verify?token=${java.net.URLEncoder.encode(token, "UTF-8")}&callbackURL=%2F"
-        val response = app.get(verifyUrl, headers = mapOf("Accept" to "application/json,text/html,*/*", "Referer" to mainUrl))
-        if (!response.isSuccessful) throw ErrorLoadingException("WTR-LAB sign-in failed (HTTP ${response.code})")
+        app.get(verifyUrl, headers = mapOf("Accept" to "application/json,text/html,*/*", "Referer" to mainUrl))
         val session = app.get("$mainUrl/api/auth/get-session", headers = mapOf("Accept" to "application/json"))
-        if (!session.isSuccessful || !session.text.contains("\"user\"")) {
+        val sessionJson = runCatching { parseJson<JsonNode>(session.text) }.getOrNull()
+        val sessionUser = sessionJson?.get("user")?.takeUnless { it.isNull }
+            ?: sessionJson?.get("session")?.get("user")?.takeUnless { it.isNull }
+        if (sessionUser == null || sessionUser.isNull) {
             throw ErrorLoadingException("WTR-LAB did not confirm a signed-in session")
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
