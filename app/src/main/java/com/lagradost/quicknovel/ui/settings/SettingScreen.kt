@@ -69,6 +69,7 @@ import com.lagradost.quicknovel.FileHelper
 import com.lagradost.quicknovel.FileStorage
 import com.lagradost.quicknovel.update.GithubScreen
 import com.lagradost.quicknovel.providers.AliceSWAuth
+import com.lagradost.quicknovel.providers.WtrLabProvider
 import com.lagradost.quicknovel.util.translation.ai.AiTranslationSettings
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.downloader.BookLimiter
@@ -235,6 +236,15 @@ object SettingScreen : SearchableSettings {
                     Preference.PreferenceItem.CustomPreference(
                         title = "AI providers & API keys",
                         content = { AiTranslationSettingsPreference() }
+                    )
+                )
+            ),
+            Preference.PreferenceGroup(
+                title = "WTR-LAB account & reading",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.CustomPreference(
+                        title = "WTR-LAB sign-in and translation",
+                        content = { WtrLabSettingsPreference() }
                     )
                 )
             ),
@@ -905,3 +915,106 @@ private fun AliceSWLoginPreference() {
         )
     }
 }
+
+
+@Composable
+private fun WtrLabSettingsPreference() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showDialog by remember { mutableStateOf(false) }
+    var signInLink by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(WtrLabProvider.getSavedSignInLabel(context)) }
+    var mode by remember { mutableStateOf(WtrLabProvider.getTranslationMode(context)) }
+    var fallback by remember { mutableStateOf(WtrLabProvider.getFallbackToWeb(context)) }
+    var showNotice by remember { mutableStateOf(WtrLabProvider.getShowTranslationNotice(context)) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    TextPreferenceWidget(
+        title = "WTR-LAB account & translation",
+        subtitle = "$status · Preferred: ${mode.uppercase()}",
+        icon = painterResource(R.drawable.extension_24px),
+        onPreferenceClick = {
+            status = WtrLabProvider.getSavedSignInLabel(context)
+            mode = WtrLabProvider.getTranslationMode(context)
+            fallback = WtrLabProvider.getFallbackToWeb(context)
+            showNotice = WtrLabProvider.getShowTranslationNotice(context)
+            error = ""
+            showDialog = true
+        }
+    )
+    if (showDialog) {
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
+            onDismissRequest = { if (!busy) showDialog = false },
+            title = { Text("WTR-LAB settings") },
+            text = {
+                Column {
+                    Text("Account: $status")
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wtr-lab.com/en")))
+                    }) { Text("Open WTR-LAB sign-in page") }
+                    OutlinedTextField(
+                        value = signInLink,
+                        onValueChange = { signInLink = it; error = "" },
+                        label = { Text("Paste email magic link") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 4
+                    )
+                    TextButton(enabled = !busy && signInLink.isNotBlank(), onClick = {
+                        busy = true
+                        error = ""
+                        scope.launch {
+                            try {
+                                status = withContext(Dispatchers.IO) {
+                                    WtrLabProvider.redeemMagicLink(context, signInLink)
+                                }
+                                signInLink = ""
+                            } catch (e: Exception) {
+                                error = e.message ?: "WTR-LAB sign-in failed"
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }) { Text(if (busy) "Signing in…" else "Redeem magic link") }
+                    Text("Preferred chapter translation")
+                    Row {
+                        listOf("ai" to "AI", "webplus" to "Web+", "web" to "Web").forEach { (value, label) ->
+                            TextButton(onClick = { mode = value }) {
+                                Text(if (mode == value) "✓ $label" else label)
+                            }
+                        }
+                    }
+                    TextButton(onClick = { fallback = !fallback }) {
+                        Text(if (fallback) "✓ Fall back to Web if unavailable" else "Fall back to Web if unavailable")
+                    }
+                    TextButton(onClick = { showNotice = !showNotice }) {
+                        Text(if (showNotice) "✓ Show actual translation in chapters" else "Show actual translation in chapters")
+                    }
+                    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    WtrLabProvider.setTranslationMode(context, mode)
+                    WtrLabProvider.setFallbackToWeb(context, fallback)
+                    WtrLabProvider.setShowTranslationNotice(context, showNotice)
+                    showDialog = false
+                    showToast("WTR-LAB settings saved.")
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        WtrLabProvider.signOut(context)
+                        status = WtrLabProvider.getSavedSignInLabel(context)
+                        showToast("WTR-LAB session cleared.")
+                    }) { Text("Sign out") }
+                    TextButton(onClick = { showDialog = false }) { Text("Close") }
+                }
+            }
+        )
+    }
+}
+
