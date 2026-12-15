@@ -19,8 +19,11 @@ class WtrLabEncryptionKeyTest {
     }
 
     @Test
-    fun rejectsTruncatedOrMalformedKeys() {
+    fun rejectsTruncatedKeysButUsesFirst32CharactersOfLongerLiterals() {
         assertNull(WtrLabEncryptionKey.extract("""TextEncoder().encode("short")"""))
-        assertNull(WtrLabEncryptionKey.extract("""TextEncoder().encode("12345678901234567890123456789012x")"""))
+        assertEquals(
+            "12345678901234567890123456789012",
+            WtrLabEncryptionKey.extract("""TextEncoder().encode("12345678901234567890123456789012-extra")""")
+        )
     }
 }
