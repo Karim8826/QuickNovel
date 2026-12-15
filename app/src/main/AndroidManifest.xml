@@ -252,8 +252,18 @@
 
         <activity
             android:name=".providers.WtrLabLoginActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation" />
+            android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="wtr-lab.com"
+                    android:pathPrefix="/api/auth/magic-link/verify" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".AliceSWExportActivity"
