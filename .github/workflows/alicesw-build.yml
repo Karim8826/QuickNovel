@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/alicesw-provider
+      - feature/wtrlab-embedded-login
   workflow_dispatch:
 
 permissions:
