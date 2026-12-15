@@ -299,6 +299,11 @@ object WtrLabProvider : MainAPI() {
                 WtrLabProvider.isWtrLabHost(it.domain) && it.matches(url) }
         }
         fun clear() { prefs.edit().remove("cookies").apply() }
+        fun replaceFromWebView(url: HttpUrl, cookies: List<Cookie>) {
+            // WebView's current cookie set is authoritative for browser sign-in/sign-out.
+            prefs.edit().remove("cookies").commit()
+            saveFromResponse(url, cookies)
+        }
         private fun readCookies(): List<Cookie> {
             val array = runCatching { JSONArray(prefs.getString("cookies", "[]")) }.getOrNull() ?: return emptyList()
             return (0 until array.length()).mapNotNull { index ->
@@ -389,9 +394,14 @@ object WtrLabProvider : MainAPI() {
      * never logged or exposed to the UI.
      */
     fun importWebViewCookies(context: Context, cookieHeader: String?): Int {
-        if (cookieHeader.isNullOrBlank()) return 0
         ensureCookieJar(context)
         val url = mainUrl.toHttpUrl()
+        val jar = MainActivity.appWithInterceptor.baseClient.cookieJar as? WtrLabCookieJar
+            ?: return 0
+        if (cookieHeader.isNullOrBlank()) {
+            jar.replaceFromWebView(url, emptyList())
+            return 0
+        }
         val imported = cookieHeader.split(';').mapNotNull { part ->
             val separator = part.indexOf('=')
             if (separator <= 0) return@mapNotNull null
@@ -410,9 +420,7 @@ object WtrLabProvider : MainAPI() {
                     .build()
             }.getOrNull()
         }
-        val jar = MainActivity.appWithInterceptor.baseClient.cookieJar as? WtrLabCookieJar
-            ?: return 0
-        jar.saveFromResponse(url, imported)
+        jar.replaceFromWebView(url, imported)
         return imported.size
     }
 

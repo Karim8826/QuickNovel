@@ -203,11 +203,6 @@ class WtrLabLoginActivity : AppCompatActivity() {
             .show()
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (::webView.isInitialized) syncAndVerifySession()
-    }
-
     override fun onDestroy() {
         sessionCheck?.cancel()
         if (::webView.isInitialized) {
