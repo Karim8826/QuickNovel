@@ -487,13 +487,22 @@ object WtrLabProvider : MainAPI() {
     internal fun formatChapterHtml(
         paragraphs: List<String>,
         usedMode: String?,
+        preferredMode: String?,
         showNotice: Boolean
     ): String {
-        val label = when (usedMode) {
+        fun displayMode(mode: String?): String = when (mode) {
             "ai" -> "AI"
             "webplus" -> "Web+"
             "web" -> "Web"
             else -> "Unknown"
+        }
+
+        val actualLabel = displayMode(usedMode)
+        val preferredLabel = displayMode(preferredMode)
+        val label = if (usedMode != null && preferredMode != null && usedMode != preferredMode) {
+            "$actualLabel (fallback from $preferredLabel)"
+        } else {
+            actualLabel
         }
         val chapterHtml = paragraphs.joinToString(separator = "") { "<p>$it</p>" }
         val notice = if (showNotice) {
@@ -596,6 +605,7 @@ object WtrLabProvider : MainAPI() {
         return formatChapterHtml(
             chapterParagraphs,
             usedMode,
+            preferred,
             getShowTranslationNotice(context)
         )
     }
