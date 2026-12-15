@@ -19,7 +19,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.lagradost.quicknovel.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -104,8 +103,12 @@ class WtrLabLoginActivity : AppCompatActivity() {
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (isWtrLabHost(runCatching { Uri.parse(url).host }.getOrNull())) {
+                    val pageUri = url?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    if (isWtrLabHost(pageUri?.host)) {
                         syncAndVerifySession()
+                        if (pageUri?.path.orEmpty().startsWith("/api/auth/magic-link/verify")) {
+                            webView.postDelayed({ webView.loadUrl("https://wtr-lab.com/en") }, 350)
+                        }
                     }
                 }
 
@@ -138,13 +141,19 @@ class WtrLabLoginActivity : AppCompatActivity() {
         root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         title = getString(R.string.app_name) + " · WTR-LAB"
-        webView.loadUrl("https://wtr-lab.com/en")
+        val incomingLink = intent?.data
+        val safeIncomingLink = incomingLink?.takeIf {
+            it.scheme == "https" && isWtrLabHost(it.host) &&
+                it.path.orEmpty().startsWith("/api/auth/magic-link/verify")
+        }
+        webView.loadUrl(safeIncomingLink?.toString() ?: "https://wtr-lab.com/en")
         refreshAccountStatus()
     }
 
     private fun syncAndVerifySession() {
         val url = webView.url ?: return
-        if (!isWtrLabHost(runCatching { Uri.parse(url).host }.getOrNull())) return
+        val pageUri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+        if (!isWtrLabHost(pageUri.host)) return
         CookieManager.getInstance().flush()
         val cookies = CookieManager.getInstance().getCookie("https://wtr-lab.com")
         WtrLabProvider.importWebViewCookies(applicationContext, cookies)
