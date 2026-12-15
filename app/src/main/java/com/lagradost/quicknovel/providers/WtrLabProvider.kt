@@ -3,6 +3,7 @@ package com.lagradost.quicknovel.providers
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import android.webkit.CookieManager
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.quicknovel.ChapterData
@@ -381,6 +382,39 @@ object WtrLabProvider : MainAPI() {
         val status = refreshSessionStatus(context)
         if (!status.startsWith("Signed in")) throw ErrorLoadingException(status)
         return "WTR-LAB sign-in successful"
+    }
+
+    /**
+     * Copies only WTR-LAB cookies from the embedded browser into the encrypted
+     * WTR-LAB cookie jar used by the chapter HTTP client. Cookie values are
+     * never logged or exposed to the UI.
+     */
+    fun importWebViewCookies(context: Context, cookieHeader: String?): Int {
+        if (cookieHeader.isNullOrBlank()) return 0
+        ensureCookieJar(context)
+        val url = mainUrl.toHttpUrl()
+        val imported = cookieHeader.split(';').mapNotNull { part ->
+            val separator = part.indexOf('=')
+            if (separator <= 0) return@mapNotNull null
+            val name = part.substring(0, separator).trim()
+            val value = part.substring(separator + 1).trim()
+            if (name.isBlank() || value.isBlank()) return@mapNotNull null
+            runCatching {
+                Cookie.Builder()
+                    .name(name)
+                    .value(value)
+                    .hostOnlyDomain(url.host)
+                    .path("/")
+                    .secure()
+                    .httpOnly()
+                    .expiresAt(Long.MAX_VALUE)
+                    .build()
+            }.getOrNull()
+        }
+        val jar = MainActivity.appWithInterceptor.baseClient.cookieJar as? WtrLabCookieJar
+            ?: return 0
+        jar.saveFromResponse(url, imported)
+        return imported.size
     }
 
     suspend fun refreshSessionStatus(context: Context): String {
