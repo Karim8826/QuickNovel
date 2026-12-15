@@ -1,0 +1,200 @@
+package com.lagradost.quicknovel.providers
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.lagradost.quicknovel.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * First-party WTR-LAB login surface. The site performs its own authentication;
+ * only its own cookies are bridged into QuickNovel's encrypted HTTP cookie jar.
+ */
+class WtrLabLoginActivity : AppCompatActivity() {
+    private lateinit var webView: WebView
+    private lateinit var accountStatus: TextView
+    private lateinit var pageProgress: ProgressBar
+    private var sessionCheck: Job? = null
+
+    private fun isWtrLabHost(host: String?): Boolean =
+        host == "wtr-lab.com" || host?.endsWith(".wtr-lab.com") == true
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+        }
+        val heading = TextView(this).apply {
+            text = "WTR-LAB account"
+            textSize = 20f
+            setTextColor(Color.BLACK)
+            setPadding(16, 14, 16, 4)
+        }
+        accountStatus = TextView(this).apply {
+            text = "Checking WTR-LAB session…"
+            textSize = 14f
+            setTextColor(Color.DKGRAY)
+            setPadding(16, 4, 16, 10)
+        }
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(8, 0, 8, 8)
+        }
+        val reload = Button(this).apply {
+            text = "Reload"
+            setOnClickListener { webView.reload() }
+        }
+        val verify = Button(this).apply {
+            text = "Check account"
+            setOnClickListener { syncAndVerifySession() }
+        }
+        val signOut = Button(this).apply {
+            text = "Sign out"
+            setOnClickListener { confirmSignOut() }
+        }
+        actions.addView(reload, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(verify, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(signOut, LinearLayout.LayoutParams(0, -2, 1f))
+
+        pageProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            visibility = View.GONE
+        }
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    pageProgress.progress = newProgress
+                    pageProgress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                }
+            }
+            webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    accountStatus.text = "WTR-LAB page loading · session not yet verified"
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (isWtrLabHost(runCatching { Uri.parse(url).host }.getOrNull())) {
+                        syncAndVerifySession()
+                    }
+                }
+
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
+                    val uri = request.url
+                    if (uri.scheme != "https") return true
+                    if (isWtrLabHost(uri.host)) return false
+
+                    val host = uri.host.orEmpty().lowercase()
+                    val isOAuth = host == "accounts.google.com" ||
+                        host == "github.com" || host.endsWith(".github.com") ||
+                        host == "discord.com" || host.endsWith(".discord.com")
+                    if (isOAuth) {
+                        accountStatus.text = "This sign-in provider requires an external browser and cannot share its session with this embedded login. Use WTR-LAB email sign-in here."
+                        Toast.makeText(this@WtrLabLoginActivity,
+                            "Use WTR-LAB email sign-in inside QuickNovel. External OAuth sessions cannot be transferred safely.",
+                            Toast.LENGTH_LONG).show()
+                        return true
+                    }
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                    return true
+                }
+            }
+        }
+
+        root.addView(heading)
+        root.addView(accountStatus)
+        root.addView(actions)
+        root.addView(pageProgress, LinearLayout.LayoutParams(-1, 4))
+        root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        title = getString(R.string.app_name) + " · WTR-LAB"
+        webView.loadUrl("https://wtr-lab.com/en")
+        refreshAccountStatus()
+    }
+
+    private fun syncAndVerifySession() {
+        val url = webView.url ?: return
+        if (!isWtrLabHost(runCatching { Uri.parse(url).host }.getOrNull())) return
+        CookieManager.getInstance().flush()
+        val cookies = CookieManager.getInstance().getCookie("https://wtr-lab.com")
+        WtrLabProvider.importWebViewCookies(applicationContext, cookies)
+        refreshAccountStatus()
+    }
+
+    private fun refreshAccountStatus() {
+        sessionCheck?.cancel()
+        accountStatus.text = "Checking WTR-LAB account with the server…"
+        sessionCheck = lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { WtrLabProvider.refreshSessionStatus(applicationContext) }
+            }
+            accountStatus.text = result.getOrElse {
+                "Could not verify QuickNovel session: ${it.message ?: "network error"}"
+            }
+        }
+    }
+
+    private fun confirmSignOut() {
+        AlertDialog.Builder(this)
+            .setTitle("Sign out of WTR-LAB?")
+            .setMessage("This clears the WTR-LAB session stored by QuickNovel and this embedded browser.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Sign out") { _, _ ->
+                WtrLabProvider.signOut(applicationContext)
+                CookieManager.getInstance().removeAllCookies {
+                    CookieManager.getInstance().flush()
+                    runOnUiThread {
+                        accountStatus.text = "Not signed in"
+                        webView.clearHistory()
+                        webView.loadUrl("https://wtr-lab.com/en")
+                    }
+                }
+            }
+            .show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) syncAndVerifySession()
+    }
+
+    override fun onDestroy() {
+        sessionCheck?.cancel()
+        if (::webView.isInitialized) {
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+            webView.destroy()
+        }
+        super.onDestroy()
+    }
+}
