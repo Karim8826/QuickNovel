@@ -996,14 +996,7 @@ private fun WtrLabSettingsPreference() {
                 }) { Text("Save") }
             },
             dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        WtrLabProvider.signOut(context)
-                        status = WtrLabProvider.getSavedSignInLabel(context)
-                        showToast("WTR-LAB session cleared.")
-                    }) { Text("Sign out") }
-                    TextButton(onClick = { showDialog = false }) { Text("Close") }
-                }
+                TextButton(onClick = { showDialog = false }) { Text("Close") }
             }
         )
     }
