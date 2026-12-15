@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.text.InputType
 import android.util.TypedValue
 import androidx.core.content.ContextCompat
 import android.webkit.CookieManager
@@ -98,6 +99,47 @@ class WtrLabLoginActivity : AppCompatActivity() {
         actions.addView(verify, LinearLayout.LayoutParams(0, -2, 1f))
         actions.addView(signOut, LinearLayout.LayoutParams(0, -2, 1f))
 
+        // WTR-LAB sends a one-time email link. Let users paste it here so the
+        // verification countdown runs inside this WebView, not in Chrome.
+        val linkActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12), 0, dp(12), dp(8))
+        }
+        val magicLinkInput = android.widget.EditText(this).apply {
+            hint = "Paste WTR-LAB email sign-in link"
+            textSize = 14f
+            singleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setTextColor(themedColor(android.R.attr.textColorPrimary, Color.BLACK))
+            setHintTextColor(themedColor(android.R.attr.textColorSecondary, Color.DKGRAY))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        val openMagicLink = Button(this).apply {
+            text = "Open link"
+            setOnClickListener {
+                val rawLink = magicLinkInput.text.toString().trim()
+                val uri = runCatching { Uri.parse(rawLink) }.getOrNull()
+                val valid = uri != null &&
+                    uri.scheme == "https" &&
+                    isWtrLabHost(uri.host) &&
+                    uri.path.orEmpty().startsWith("/api/auth/magic-link/verify") &&
+                    !uri.getQueryParameter("token").isNullOrBlank()
+                if (!valid) {
+                    Toast.makeText(
+                        this@WtrLabLoginActivity,
+                        "Paste the complete HTTPS WTR-LAB email verification link.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    accountStatus.text = "Opening WTR-LAB email verification inside QuickNovel…"
+                    webView.loadUrl(uri.toString())
+                    magicLinkInput.text.clear()
+                }
+            }
+        }
+        linkActions.addView(magicLinkInput, LinearLayout.LayoutParams(0, dp(48), 1f))
+        linkActions.addView(openMagicLink, LinearLayout.LayoutParams(-2, dp(48)))
+
         pageProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = View.GONE
@@ -163,6 +205,7 @@ class WtrLabLoginActivity : AppCompatActivity() {
         root.addView(heading)
         root.addView(accountStatus)
         root.addView(actions)
+        root.addView(linkActions)
         root.addView(pageProgress, LinearLayout.LayoutParams(-1, dp(4)))
         root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
