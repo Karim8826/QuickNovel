@@ -922,7 +922,6 @@ private fun WtrLabSettingsPreference() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showDialog by remember { mutableStateOf(false) }
-    var signInLink by remember { mutableStateOf("") }
     var status by remember { mutableStateOf(WtrLabProvider.getSavedSignInLabel(context)) }
     var mode by remember { mutableStateOf(WtrLabProvider.getTranslationMode(context)) }
     var fallback by remember { mutableStateOf(WtrLabProvider.getFallbackToWeb(context)) }
@@ -970,34 +969,9 @@ private fun WtrLabSettingsPreference() {
                             }
                         }
                     }) { Text("Refresh session status") }
-                    TextButton(onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wtr-lab.com/en")))
-                    }) { Text("Open WTR-LAB") }
-                    OutlinedTextField(
-                        value = signInLink,
-                        onValueChange = { signInLink = it; error = "" },
-                        label = { Text("Paste email magic link") },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 2,
-                        maxLines = 4
-                    )
-                    TextButton(enabled = !busy && signInLink.isNotBlank(), onClick = {
-                        busy = true
-                        error = ""
-                        scope.launch {
-                            try {
-                                status = withContext(Dispatchers.IO) {
-                                    WtrLabProvider.redeemMagicLink(context, signInLink)
-                                }
-                            } catch (e: Exception) {
-                                error = e.message ?: "WTR-LAB sign-in failed"
-                            } finally {
-                                // Email magic links are single-use; never leave a stale token ready to be retried.
-                                signInLink = ""
-                                busy = false
-                            }
-                        }
-                    }) { Text(if (busy) "Signing in…" else "Redeem magic link") }
+                    TextButton(enabled = !busy, onClick = {
+                        context.startActivity(Intent(context, com.lagradost.quicknovel.providers.WtrLabLoginActivity::class.java))
+                    }) { Text("Sign in / Manage WTR-LAB account") }
                     Text("Preferred chapter translation")
                     Row {
                         listOf("ai" to "AI", "webplus" to "Web+", "web" to "Web").forEach { (value, label) ->
