@@ -477,12 +477,12 @@ object WtrLabProvider : MainAPI() {
                 setTimeout(function() { clearInterval(checkInterval); }, 30000);
             })();
         """.trimIndent()).getHtml(url = url) ?: throw (lastError ?: ErrorLoadingException("Could not load WTR-LAB chapter"))
-        // The website fallback does not expose a reliably verified translation mode
-        // through this extraction path. Never label it as Web unless the API confirmed it.
+        // Match LNReader: place the verified translation status before the chapter text.
+        // The website fallback does not expose a reliably verified mode, so do not guess.
         val notice = if (getShowTranslationNotice(appContextForSettings())) {
             "<p class=\"wtrlab-translation-status\"><small>WTR-LAB · Website fallback (translation mode not verified)</small></p>"
         } else ""
-        return webHtml + notice
+        return notice + webHtml
     }
 
     private suspend fun getChapterText(url: String): String {
@@ -569,12 +569,12 @@ object WtrLabProvider : MainAPI() {
             "WTR-LAB could not load this chapter: ${errors.joinToString("; ")}"
         )
         val label = when (usedMode) { "ai" -> "AI"; "webplus" -> "Web+"; else -> "Web" }
-        // Keep the actual source/mode indicator after the chapter text, not above it.
+        // Match LNReader: the mode actually returned by WTR-LAB appears before chapter prose.
         val chapterHtml = chapterParagraphs.joinToString(separator = "") { "<p>$it</p>" }
         val notice = if (getShowTranslationNotice(context)) {
             "<p class=\"wtrlab-translation-status\"><small>Translation: $label · WTR-LAB</small></p>"
         } else ""
-        return chapterHtml + notice
+        return notice + chapterHtml
     }
 
     private suspend fun getEncryptionKey(doc: org.jsoup.nodes.Document): String {
