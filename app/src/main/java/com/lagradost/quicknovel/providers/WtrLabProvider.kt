@@ -367,6 +367,9 @@ object WtrLabProvider : MainAPI() {
             ?: throw ErrorLoadingException("The email link does not contain a sign-in token")
         val verifyUrl = "$mainUrl/api/auth/magic-link/verify?token=${java.net.URLEncoder.encode(token, "UTF-8")}&callbackURL=%2F"
         val verify = app.get(verifyUrl, headers = mapOf("Accept" to "application/json,text/html,*/*", "Referer" to mainUrl))
+        if (!verify.isSuccessful) {
+            throw ErrorLoadingException("WTR-LAB sign-in verification failed: HTTP ${verify.code}")
+        }
         val verifyJson = runCatching { parseJson<JsonNode>(verify.text) }.getOrNull()
         if (verifyJson?.has("success") == true && !verifyJson.path("success").asBoolean()) {
             throw ErrorLoadingException(verifyJson.path("message").asText(
@@ -381,8 +384,14 @@ object WtrLabProvider : MainAPI() {
     }
 
     suspend fun refreshSessionStatus(context: Context): String {
+        ensureCookieJar(context)
         val session = app.get("$mainUrl/api/auth/get-session", headers = mapOf("Accept" to "application/json"))
-        val json = runCatching { parseJson<JsonNode>(session.text) }.getOrNull()
+        if (!session.isSuccessful) {
+            throw ErrorLoadingException("WTR-LAB session check failed: HTTP ${session.code}")
+        }
+        val sessionText = session.text
+        val json = runCatching { parseJson<JsonNode>(sessionText) }.getOrNull()
+            ?: throw ErrorLoadingException("WTR-LAB returned an invalid session response")
         val user = json?.get("user")?.takeUnless { it.isNull }
             ?: json?.get("session")?.get("user")?.takeUnless { it.isNull }
             ?: json?.get("data")?.get("user")?.takeUnless { it.isNull }
@@ -408,15 +417,12 @@ object WtrLabProvider : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        var lastError: Exception? = null
-        repeat(2) {
-            try {
-                return getChapterText(url)
-            } catch (e: Exception) {
-                lastError = e
-            }
+        val lastError = try {
+            return getChapterText(url)
+        } catch (e: Exception) {
+            e
         }
-        // Do not clear the shared cookie jar on a chapter error: doing so logs the user out.
+        // Do not repeat the same AI request: after API mode fallback fails, use the website reader once.
         val webHtml = WebViewResolver(scriptToFinish = """
             (function() {
                 var checkInterval = setInterval(function() {
@@ -442,15 +448,18 @@ object WtrLabProvider : MainAPI() {
         val chaptersJson = parseJson<LoadJsonResponse.Root>(json)
         val chapter = chaptersJson.props.pageProps.serie
         val context = appContextForSettings()
+        val encryptionKey = getEncryptionKey(doc)
         val preferred = getTranslationMode(context)
         val modes = if (getFallbackToWeb(context) && preferred != "web") listOf(preferred, "web") else listOf(preferred)
         val errors = mutableListOf<String>()
-        var encryptedBody: String? = null
+        var paragraphs: List<String>? = null
         var usedMode: String? = null
         for (mode in modes) {
             try {
-                val response = app.post(
+                val apiResponse = app.post(
                     url = "$mainUrl/api/reader/get",
+                    headers = mapOf("Accept" to "application/json"),
+                    referer = url,
                     json = mapOf(
                         "chapter_no" to chapter.chapter.order,
                         "force_retry" to false,
@@ -459,10 +468,18 @@ object WtrLabProvider : MainAPI() {
                         "retry" to false,
                         "translate" to mode,
                     )
-                ).parsed<LoadJsonResponse2.Root>()
-                if (response.success == false || !response.error.isNullOrBlank()) {
-                    throw ErrorLoadingException(response.message ?: response.error ?: "$mode request was unsuccessful")
+                )
+                val rawResponse = apiResponse.text
+                if (!apiResponse.isSuccessful) {
+                    throw ErrorLoadingException("$mode: HTTP ${apiResponse.code} — ${rawResponse.take(160).replace(Regex("<[^>]*>"), " ").trim()}")
                 }
+                val responseJson = runCatching { parseJson<JsonNode>(rawResponse) }.getOrNull()
+                    ?: throw ErrorLoadingException("$mode returned non-JSON content")
+                if (responseJson.hasNonNull("error")) throw ErrorLoadingException(responseJson.path("error").asText())
+                if (responseJson.has("success") && !responseJson.path("success").asBoolean()) {
+                    throw ErrorLoadingException(responseJson.path("message").asText("$mode request was not successful"))
+                }
+                val response = parseJson<LoadJsonResponse2.Root>(rawResponse)
                 val inlineBody = response.data?.data?.body.orEmpty()
                 val body = if (inlineBody.isNotBlank()) {
                     inlineBody
@@ -475,34 +492,61 @@ object WtrLabProvider : MainAPI() {
                     if (target.scheme != "https" || !isWtrLabHost(target.host)) {
                         throw ErrorLoadingException("$mode content URL points outside WTR-LAB")
                     }
-                    val resolved = app.get(resolvedUrl).parsed<LoadJsonResponse2.Root>()
-                    resolved.data?.data?.body?.takeIf { it.isNotBlank() }
+                    val contentResponse = app.get(resolvedUrl, headers = mapOf("Accept" to "application/json"), referer = url)
+                    val contentText = contentResponse.text
+                    if (!contentResponse.isSuccessful) {
+                        throw ErrorLoadingException("$mode content URL: HTTP ${contentResponse.code}")
+                    }
+                    val contentJson = runCatching { parseJson<JsonNode>(contentText) }.getOrNull()
+                        ?: throw ErrorLoadingException("$mode content URL returned non-JSON content")
+                    if (contentJson.hasNonNull("error") ||
+                        (contentJson.has("success") && !contentJson.path("success").asBoolean())) {
+                        throw ErrorLoadingException(contentJson.path("message").asText(
+                            contentJson.path("error").asText("content request failed")))
+                    }
+                    parseJson<LoadJsonResponse2.Root>(contentText).data?.data?.body
+                        ?.takeIf { it.isNotBlank() }
                         ?: throw ErrorLoadingException("$mode content URL returned an empty payload")
                 }
-                val decoded = decryptContent(body)
+                val decoded = decryptContent(body, encryptionKey)
                 if (decoded.isEmpty() || decoded.all { it.isBlank() }) {
                     throw ErrorLoadingException("$mode returned no readable chapter text")
                 }
-                encryptedBody = body
+                paragraphs = decoded
                 usedMode = mode
                 break
             } catch (e: Exception) {
                 errors += "$mode: ${e.message ?: "request failed"}"
             }
         }
-        val body = encryptedBody ?: throw ErrorLoadingException(
+        val chapterParagraphs = paragraphs ?: throw ErrorLoadingException(
             "WTR-LAB could not load this chapter: ${errors.joinToString("; ")}"
         )
-        val paragraphs = decryptContent(body)
         val label = when (usedMode) { "ai" -> "AI"; "webplus" -> "Web+"; else -> "Web" }
         val notice = if (getShowTranslationNotice(context)) "<p><small>Translation: $label · WTR-LAB</small></p>" else ""
-        return notice + paragraphs.joinToString(separator = "") { "<p>$it</p>" }
+        return notice + chapterParagraphs.joinToString(separator = "") { "<p>$it</p>" }
+    }
+
+    private suspend fun getEncryptionKey(doc: org.jsoup.nodes.Document): String {
+        val scriptSources = doc.select("head script[src]").map { it.attr("src") }.distinct()
+        for (source in scriptSources) {
+            val scriptUrl = mainUrl.toHttpUrl().resolve(source) ?: continue
+            if (scriptUrl.scheme != "https" || !isWtrLabHost(scriptUrl.host)) continue
+            try {
+                val response = app.get(scriptUrl.toString())
+                if (!response.isSuccessful) continue
+                WtrLabEncryptionKey.extract(response.text)?.let { return it }
+            } catch (_: Exception) {
+                // A failed bundle request should not prevent checking the remaining page scripts.
+            }
+        }
+        throw ErrorLoadingException("Could not find WTR-LAB's current chapter encryption key in its page scripts")
     }
 
     private fun appContextForSettings(): Context =
         MainActivity.appContext() ?: throw ErrorLoadingException("App context is unavailable")
 
-    fun decryptContent(encryptedText: String): List<String> {
+    fun decryptContent(encryptedText: String, encryptionKey: String): List<String> {
         if (encryptedText.isEmpty()) return emptyList()
 
         var isArray = false
@@ -526,8 +570,8 @@ object WtrLabProvider : MainAPI() {
         System.arraycopy(longCipher, 0, cipherBytes, 0, longCipher.size)
         System.arraycopy(shortCipher, 0, cipherBytes, longCipher.size, shortCipher.size)
 
-        val keyString = "IJAFUUxjM25hyzL2AZrn0wl7cESED6Ru"
-        val keyBytes = keyString.substring(0, 32).toByteArray(Charsets.UTF_8)
+        require(encryptionKey.length == 32) { "Invalid WTR-LAB encryption key" }
+        val keyBytes = encryptionKey.toByteArray(Charsets.UTF_8)
         val secretKey = SecretKeySpec(keyBytes, "AES")
 
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
