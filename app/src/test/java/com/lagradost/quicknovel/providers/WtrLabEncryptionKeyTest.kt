@@ -1,0 +1,26 @@
+package com.lagradost.quicknovel.providers
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class WtrLabEncryptionKeyTest {
+    @Test
+    fun extractsThe32CharacterKeyFromTheWebsiteBundle() {
+        val key = "12345678901234567890123456789012"
+        val script = """(()=>{const k=TextEncoder().encode("$key");return k;})()"""
+
+        assertEquals(key, WtrLabEncryptionKey.extract(script))
+    }
+
+    @Test
+    fun ignoresScriptsWithoutTheKeyMarker() {
+        assertNull(WtrLabEncryptionKey.extract("const key = 'not-the-runtime-key';"))
+    }
+
+    @Test
+    fun rejectsTruncatedOrMalformedKeys() {
+        assertNull(WtrLabEncryptionKey.extract("""TextEncoder().encode("short")"""))
+        assertNull(WtrLabEncryptionKey.extract("""TextEncoder().encode("12345678901234567890123456789012x")"""))
+    }
+}
