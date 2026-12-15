@@ -118,13 +118,13 @@ class WtrLabLoginActivity : AppCompatActivity() {
             text = "Open link"
             setOnClickListener {
                 val rawLink = magicLinkInput.text.toString().trim()
-                val uri = runCatching { Uri.parse(rawLink) }.getOrNull()
-                val valid = uri != null &&
+                val validUri = runCatching { Uri.parse(rawLink) }.getOrNull()?.takeIf { uri ->
                     uri.scheme == "https" &&
-                    isWtrLabHost(uri.host) &&
-                    uri.path.orEmpty().startsWith("/api/auth/magic-link/verify") &&
-                    !uri.getQueryParameter("token").isNullOrBlank()
-                if (!valid) {
+                        isWtrLabHost(uri.host) &&
+                        uri.path.orEmpty().startsWith("/api/auth/magic-link/verify") &&
+                        !uri.getQueryParameter("token").isNullOrBlank()
+                }
+                if (validUri == null) {
                     Toast.makeText(
                         this@WtrLabLoginActivity,
                         "Paste the complete HTTPS WTR-LAB email verification link.",
@@ -132,7 +132,7 @@ class WtrLabLoginActivity : AppCompatActivity() {
                     ).show()
                 } else {
                     accountStatus.text = "Opening WTR-LAB email verification inside QuickNovel…"
-                    webView.loadUrl(uri.toString())
+                    webView.loadUrl(validUri.toString())
                     magicLinkInput.text.clear()
                 }
             }
