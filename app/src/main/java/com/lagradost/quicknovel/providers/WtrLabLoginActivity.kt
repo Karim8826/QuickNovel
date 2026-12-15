@@ -40,6 +40,7 @@ class WtrLabLoginActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var accountStatus: TextView
     private lateinit var pageProgress: ProgressBar
+    private lateinit var signOutButton: Button
     private var sessionCheck: Job? = null
     private val sessionSyncHandler = Handler(Looper.getMainLooper())
     private var pendingSessionSync: Runnable? = null
@@ -91,13 +92,14 @@ class WtrLabLoginActivity : AppCompatActivity() {
             text = "Check account"
             setOnClickListener { syncAndVerifySession() }
         }
-        val signOut = Button(this).apply {
+        signOutButton = Button(this).apply {
             text = "Sign out"
+            isEnabled = false
             setOnClickListener { confirmSignOut() }
         }
         actions.addView(reload, LinearLayout.LayoutParams(0, -2, 1f))
         actions.addView(verify, LinearLayout.LayoutParams(0, -2, 1f))
-        actions.addView(signOut, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(signOutButton, LinearLayout.LayoutParams(0, -2, 1f))
 
         // WTR-LAB sends a one-time email link. Let users paste it here so the
         // verification countdown runs inside this WebView, not in Chrome.
@@ -236,9 +238,11 @@ class WtrLabLoginActivity : AppCompatActivity() {
             val result = withContext(Dispatchers.IO) {
                 runCatching { WtrLabProvider.refreshSessionStatus(applicationContext) }
             }
-            accountStatus.text = result.getOrElse {
+            val label = result.getOrElse {
                 "Could not verify QuickNovel session: ${it.message ?: "network error"}"
             }
+            accountStatus.text = label
+            signOutButton.isEnabled = label.startsWith("Signed in")
         }
     }
 
@@ -266,6 +270,7 @@ class WtrLabLoginActivity : AppCompatActivity() {
                 WtrLabProvider.signOut(applicationContext)
                 clearOnlyWtrLabWebViewCookies()
                 accountStatus.text = "Not signed in"
+                signOutButton.isEnabled = false
                 webView.clearHistory()
                 webView.loadUrl("https://wtr-lab.com/en")
             }
