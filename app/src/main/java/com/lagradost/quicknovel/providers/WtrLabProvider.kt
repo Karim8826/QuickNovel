@@ -477,12 +477,11 @@ object WtrLabProvider : MainAPI() {
                 setTimeout(function() { clearInterval(checkInterval); }, 30000);
             })();
         """.trimIndent()).getHtml(url = url) ?: throw (lastError ?: ErrorLoadingException("Could not load WTR-LAB chapter"))
-        // Match LNReader: place the verified translation status before the chapter text.
-        // The website fallback does not expose a reliably verified mode, so do not guess.
-        val notice = if (getShowTranslationNotice(appContextForSettings())) {
-            "<p class=\"wtrlab-translation-status\"><small>WTR-LAB · Website fallback (translation mode not verified)</small></p>"
-        } else ""
-        return notice + webHtml
+        // Match LNReader's per-chapter status placement without guessing the website fallback mode.
+        return formatWebsiteFallbackHtml(
+            webHtml,
+            getShowTranslationNotice(appContextForSettings())
+        )
     }
 
     private suspend fun getChapterText(url: String): String {
@@ -568,13 +567,12 @@ object WtrLabProvider : MainAPI() {
         val chapterParagraphs = paragraphs ?: throw ErrorLoadingException(
             "WTR-LAB could not load this chapter: ${errors.joinToString("; ")}"
         )
-        val label = when (usedMode) { "ai" -> "AI"; "webplus" -> "Web+"; else -> "Web" }
-        // Match LNReader: the mode actually returned by WTR-LAB appears before chapter prose.
-        val chapterHtml = chapterParagraphs.joinToString(separator = "") { "<p>$it</p>" }
-        val notice = if (getShowTranslationNotice(context)) {
-            "<p class=\"wtrlab-translation-status\"><small>Translation: $label · WTR-LAB</small></p>"
-        } else ""
-        return notice + chapterHtml
+        // Show the actual mode that succeeded, not just the user's preferred mode.
+        return formatChapterHtml(
+            chapterParagraphs,
+            usedMode,
+            getShowTranslationNotice(context)
+        )
     }
 
     private suspend fun getEncryptionKey(doc: org.jsoup.nodes.Document): String {
