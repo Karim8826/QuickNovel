@@ -17,6 +17,7 @@ class WtrLabChapterStatusTest {
             val html = WtrLabProvider.formatChapterHtml(
                 paragraphs = listOf("First paragraph", "Second paragraph"),
                 usedMode = mode,
+                preferredMode = mode,
                 showNotice = true
             )
 
@@ -30,6 +31,7 @@ class WtrLabChapterStatusTest {
         val html = WtrLabProvider.formatChapterHtml(
             paragraphs = listOf("First paragraph"),
             usedMode = "ai",
+            preferredMode = "ai",
             showNotice = false
         )
 
@@ -42,10 +44,23 @@ class WtrLabChapterStatusTest {
         val html = WtrLabProvider.formatChapterHtml(
             paragraphs = listOf("First paragraph"),
             usedMode = null,
+            preferredMode = "ai",
             showNotice = true
         )
 
         assertTrue(html.startsWith("<p><small>Translation: Unknown · WTR-LAB</small></p>"))
+    }
+
+    @Test
+    fun reportsActualFallbackModeAndOriginalPreference() {
+        val html = WtrLabProvider.formatChapterHtml(
+            paragraphs = listOf("First paragraph"),
+            usedMode = "web",
+            preferredMode = "ai",
+            showNotice = true
+        )
+
+        assertTrue(html.startsWith("<p><small>Translation: Web (fallback from AI) · WTR-LAB</small></p>"))
     }
 
     @Test
