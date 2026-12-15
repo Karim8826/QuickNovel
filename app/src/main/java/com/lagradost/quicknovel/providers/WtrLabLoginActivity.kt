@@ -164,6 +164,21 @@ class WtrLabLoginActivity : AppCompatActivity() {
         }
     }
 
+    private fun clearOnlyWtrLabWebViewCookies() {
+        val manager = CookieManager.getInstance()
+        val current = manager.getCookie("https://wtr-lab.com").orEmpty()
+        current.split(';').forEach { part ->
+            val separator = part.indexOf('=')
+            if (separator <= 0) return@forEach
+            val name = part.substring(0, separator).trim()
+            if (name.isBlank()) return@forEach
+            // Clear both host-only and domain-scoped variants without touching other sites.
+            manager.setCookie("https://wtr-lab.com", "$name=; Max-Age=0; Path=/; Secure")
+            manager.setCookie("https://wtr-lab.com", "$name=; Max-Age=0; Domain=wtr-lab.com; Path=/; Secure")
+        }
+        manager.flush()
+    }
+
     private fun confirmSignOut() {
         AlertDialog.Builder(this)
             .setTitle("Sign out of WTR-LAB?")
@@ -171,14 +186,10 @@ class WtrLabLoginActivity : AppCompatActivity() {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Sign out") { _, _ ->
                 WtrLabProvider.signOut(applicationContext)
-                CookieManager.getInstance().removeAllCookies {
-                    CookieManager.getInstance().flush()
-                    runOnUiThread {
-                        accountStatus.text = "Not signed in"
-                        webView.clearHistory()
-                        webView.loadUrl("https://wtr-lab.com/en")
-                    }
-                }
+                clearOnlyWtrLabWebViewCookies()
+                accountStatus.text = "Not signed in"
+                webView.clearHistory()
+                webView.loadUrl("https://wtr-lab.com/en")
             }
             .show()
     }
