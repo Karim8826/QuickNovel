@@ -442,7 +442,11 @@ object WtrLabProvider : MainAPI() {
 
     private suspend fun getChapterText(url: String): String {
         ensureCookieJar(appContextForSettings())
-        val doc = app.get(url).document
+        val pageResponse = app.get(url)
+        if (!pageResponse.isSuccessful) {
+            throw ErrorLoadingException("WTR-LAB chapter page: HTTP ${pageResponse.code}")
+        }
+        val doc = pageResponse.document
         val jsonNode = doc.selectFirst("#__NEXT_DATA__")
         val json = jsonNode?.data() ?: throw ErrorLoadingException("No chapter metadata")
         val chaptersJson = parseJson<LoadJsonResponse.Root>(json)
@@ -460,13 +464,10 @@ object WtrLabProvider : MainAPI() {
                     url = "$mainUrl/api/reader/get",
                     headers = mapOf("Accept" to "application/json"),
                     referer = url,
-                    json = mapOf(
-                        "chapter_no" to chapter.chapter.order,
-                        "force_retry" to false,
-                        "language" to "en",
-                        "raw_id" to chapter.chapter.rawId,
-                        "retry" to false,
-                        "translate" to mode,
+                    json = WtrLabReaderRequest.create(
+                        rawId = chapter.chapter.rawId,
+                        chapterNo = chapter.chapter.order,
+                        mode = mode
                     )
                 )
                 val rawResponse = apiResponse.text
