@@ -484,6 +484,31 @@ object WtrLabProvider : MainAPI() {
         )
     }
 
+    internal fun formatChapterHtml(
+        paragraphs: List<String>,
+        usedMode: String?,
+        showNotice: Boolean
+    ): String {
+        val label = when (usedMode) {
+            "ai" -> "AI"
+            "webplus" -> "Web+"
+            "web" -> "Web"
+            else -> "Unknown"
+        }
+        val chapterHtml = paragraphs.joinToString(separator = "") { "<p>$it</p>" }
+        val notice = if (showNotice) {
+            "<p><small>Translation: $label · WTR-LAB</small></p>"
+        } else ""
+        return notice + chapterHtml
+    }
+
+    internal fun formatWebsiteFallbackHtml(chapterHtml: String, showNotice: Boolean): String {
+        val notice = if (showNotice) {
+            "<p><small>WTR-LAB · Website fallback (translation mode not verified)</small></p>"
+        } else ""
+        return notice + chapterHtml
+    }
+
     private suspend fun getChapterText(url: String): String {
         ensureCookieJar(appContextForSettings())
         val pageResponse = app.get(url)
