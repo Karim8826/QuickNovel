@@ -5,6 +5,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.util.TypedValue
 import androidx.core.content.ContextCompat
@@ -38,6 +40,8 @@ class WtrLabLoginActivity : AppCompatActivity() {
     private lateinit var accountStatus: TextView
     private lateinit var pageProgress: ProgressBar
     private var sessionCheck: Job? = null
+    private val sessionSyncHandler = Handler(Looper.getMainLooper())
+    private var pendingSessionSync: Runnable? = null
     private val activityScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private fun isWtrLabHost(host: String?): Boolean =
@@ -116,15 +120,21 @@ class WtrLabLoginActivity : AppCompatActivity() {
             }
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    pendingSessionSync?.let(sessionSyncHandler::removeCallbacks)
+                    pendingSessionSync = null
                     accountStatus.text = "WTR-LAB page loading · session not yet verified"
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     val pageUri = url?.let { runCatching { Uri.parse(it) }.getOrNull() }
                     if (isWtrLabHost(pageUri?.host)) {
-                        syncAndVerifySession()
-                        // Do not navigate away from the verification endpoint here.
-                        // WTR-LAB completes email sign-in after its own three-second countdown.
+                        // WTR-LAB's email verification page finishes its three-second
+                        // countdown in page JavaScript. Read cookies after that completes.
+                        accountStatus.text = "Waiting for WTR-LAB email verification to finish…"
+                        pendingSessionSync = Runnable {
+                            pendingSessionSync = null
+                            if (!isFinishing && !isDestroyed) syncAndVerifySession()
+                        }.also { sessionSyncHandler.postDelayed(it, 4_000L) }
                     }
                 }
 
@@ -163,7 +173,7 @@ class WtrLabLoginActivity : AppCompatActivity() {
                 it.path.orEmpty().startsWith("/api/auth/magic-link/verify")
         }
         webView.loadUrl(safeIncomingLink?.toString() ?: "https://wtr-lab.com/en")
-        refreshAccountStatus()
+        // onPageFinished schedules a post-countdown session check; avoid a duplicate early request.
     }
 
     private fun syncAndVerifySession() {
@@ -220,6 +230,8 @@ class WtrLabLoginActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingSessionSync?.let(sessionSyncHandler::removeCallbacks)
+        pendingSessionSync = null
         sessionCheck?.cancel()
         activityScope.cancel()
         if (::webView.isInitialized) {
