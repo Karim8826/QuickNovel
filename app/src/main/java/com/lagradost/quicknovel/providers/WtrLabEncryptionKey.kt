@@ -19,7 +19,7 @@ internal object WtrLabEncryptionKey {
 
         val key = script.substring(keyStart, keyEnd)
         if (key.any { it == '"' || it == '\\' || it == '\n' || it == '\r' }) return null
-        if (script.getOrNull(keyEnd) != '"') return null
+        // The reference plugin takes the first 32 characters even if the literal is longer.
         return key
     }
 }
