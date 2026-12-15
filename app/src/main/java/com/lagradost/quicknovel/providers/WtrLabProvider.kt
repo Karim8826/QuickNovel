@@ -3,7 +3,6 @@ package com.lagradost.quicknovel.providers
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
-import android.webkit.CookieManager
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.quicknovel.ChapterData
@@ -407,7 +406,7 @@ object WtrLabProvider : MainAPI() {
                     .path("/")
                     .secure()
                     .httpOnly()
-                    .expiresAt(Long.MAX_VALUE)
+                    .expiresAt(253402300799999L)
                     .build()
             }.getOrNull()
         }
