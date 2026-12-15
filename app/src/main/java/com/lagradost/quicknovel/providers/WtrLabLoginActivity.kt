@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.util.TypedValue
+import androidx.core.content.ContextCompat
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -41,29 +43,40 @@ class WtrLabLoginActivity : AppCompatActivity() {
     private fun isWtrLabHost(host: String?): Boolean =
         host == "wtr-lab.com" || host?.endsWith(".wtr-lab.com") == true
 
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun themedColor(attribute: Int, fallback: Int): Int {
+        val value = TypedValue()
+        if (!theme.resolveAttribute(attribute, value, true)) return fallback
+        return if (value.resourceId != 0) {
+            ContextCompat.getColorStateList(this, value.resourceId)?.defaultColor ?: value.data
+        } else value.data
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(themedColor(android.R.attr.colorBackground, Color.WHITE))
         }
         val heading = TextView(this).apply {
             text = "WTR-LAB account"
             textSize = 20f
-            setTextColor(Color.BLACK)
-            setPadding(16, 14, 16, 4)
+            setTextColor(themedColor(android.R.attr.textColorPrimary, Color.BLACK))
+            setPadding(dp(16), dp(14), dp(16), dp(4))
         }
         accountStatus = TextView(this).apply {
             text = "Checking WTR-LAB session…"
             textSize = 14f
-            setTextColor(Color.DKGRAY)
-            setPadding(16, 4, 16, 10)
+            setTextColor(themedColor(android.R.attr.textColorSecondary, Color.DKGRAY))
+            setPadding(dp(16), dp(4), dp(16), dp(10))
         }
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(8, 0, 8, 8)
+            setPadding(dp(8), 0, dp(8), dp(8))
         }
         val reload = Button(this).apply {
             text = "Reload"
@@ -110,9 +123,8 @@ class WtrLabLoginActivity : AppCompatActivity() {
                     val pageUri = url?.let { runCatching { Uri.parse(it) }.getOrNull() }
                     if (isWtrLabHost(pageUri?.host)) {
                         syncAndVerifySession()
-                        if (pageUri?.path.orEmpty().startsWith("/api/auth/magic-link/verify")) {
-                            webView.postDelayed({ webView.loadUrl("https://wtr-lab.com/en") }, 350)
-                        }
+                        // Do not navigate away from the verification endpoint here.
+                        // WTR-LAB completes email sign-in after its own three-second countdown.
                     }
                 }
 
@@ -141,7 +153,7 @@ class WtrLabLoginActivity : AppCompatActivity() {
         root.addView(heading)
         root.addView(accountStatus)
         root.addView(actions)
-        root.addView(pageProgress, LinearLayout.LayoutParams(-1, 4))
+        root.addView(pageProgress, LinearLayout.LayoutParams(-1, dp(4)))
         root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         title = getString(R.string.app_name) + " · WTR-LAB"
