@@ -927,7 +927,6 @@ private fun WtrLabSettingsPreference() {
     var fallback by remember { mutableStateOf(WtrLabProvider.getFallbackToWeb(context)) }
     var showNotice by remember { mutableStateOf(WtrLabProvider.getShowTranslationNotice(context)) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
 
     TextPreferenceWidget(
         title = "WTR-LAB account & translation",
@@ -938,7 +937,6 @@ private fun WtrLabSettingsPreference() {
             mode = WtrLabProvider.getTranslationMode(context)
             fallback = WtrLabProvider.getFallbackToWeb(context)
             showNotice = WtrLabProvider.getShowTranslationNotice(context)
-            error = ""
             showDialog = true
             scope.launch {
                 try {
@@ -986,7 +984,6 @@ private fun WtrLabSettingsPreference() {
                     TextButton(onClick = { showNotice = !showNotice }) {
                         Text(if (showNotice) "✓ Show actual translation in chapters" else "Show actual translation in chapters")
                     }
-                    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {

@@ -18,10 +18,12 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 
 /**
@@ -33,6 +35,7 @@ class WtrLabLoginActivity : AppCompatActivity() {
     private lateinit var accountStatus: TextView
     private lateinit var pageProgress: ProgressBar
     private var sessionCheck: Job? = null
+    private val activityScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private fun isWtrLabHost(host: String?): Boolean =
         host == "wtr-lab.com" || host?.endsWith(".wtr-lab.com") == true
@@ -163,7 +166,7 @@ class WtrLabLoginActivity : AppCompatActivity() {
     private fun refreshAccountStatus() {
         sessionCheck?.cancel()
         accountStatus.text = "Checking WTR-LAB account with the server…"
-        sessionCheck = lifecycleScope.launch {
+        sessionCheck = activityScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { WtrLabProvider.refreshSessionStatus(applicationContext) }
             }
@@ -205,6 +208,7 @@ class WtrLabLoginActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         sessionCheck?.cancel()
+        activityScope.cancel()
         if (::webView.isInitialized) {
             webView.stopLoading()
             webView.loadUrl("about:blank")
