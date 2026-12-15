@@ -927,10 +927,15 @@ private fun WtrLabSettingsPreference() {
     var fallback by remember { mutableStateOf(WtrLabProvider.getFallbackToWeb(context)) }
     var showNotice by remember { mutableStateOf(WtrLabProvider.getShowTranslationNotice(context)) }
     var busy by remember { mutableStateOf(false) }
+    val preferredLabel = when (mode) {
+        "ai" -> "AI"
+        "webplus" -> "Web+"
+        else -> "Web"
+    }
 
     TextPreferenceWidget(
         title = "WTR-LAB account & translation",
-        subtitle = "$status · Preferred: ${mode.uppercase()}",
+        subtitle = "$status · Preferred: $preferredLabel",
         icon = painterResource(R.drawable.extension_24px),
         onPreferenceClick = {
             status = WtrLabProvider.getSavedSignInLabel(context)
@@ -938,11 +943,16 @@ private fun WtrLabSettingsPreference() {
             fallback = WtrLabProvider.getFallbackToWeb(context)
             showNotice = WtrLabProvider.getShowTranslationNotice(context)
             showDialog = true
+            busy = true
             scope.launch {
                 try {
-                    status = withContext(Dispatchers.IO) { WtrLabProvider.refreshSessionStatus(context) }
+                    status = withContext(Dispatchers.IO) {
+                        WtrLabProvider.refreshSessionStatus(context)
+                    }
                 } catch (_: Exception) {
                     status = "Session status unavailable"
+                } finally {
+                    busy = false
                 }
             }
         }
@@ -955,50 +965,75 @@ private fun WtrLabSettingsPreference() {
             text = {
                 Column {
                     Text("Account: $status")
-                    TextButton(enabled = !busy, onClick = {
-                        busy = true
-                        scope.launch {
-                            try {
-                                status = withContext(Dispatchers.IO) { WtrLabProvider.refreshSessionStatus(context) }
-                            } catch (e: Exception) {
-                                status = "Session check failed: ${e.message ?: "network error"}"
-                            } finally {
-                                busy = false
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    status = withContext(Dispatchers.IO) {
+                                        WtrLabProvider.refreshSessionStatus(context)
+                                    }
+                                } catch (e: Exception) {
+                                    status = "Session check failed: ${e.message ?: "network error"}"
+                                } finally {
+                                    busy = false
+                                }
                             }
                         }
-                    }) { Text("Refresh session status") }
-                    TextButton(enabled = !busy, onClick = {
-                        context.startActivity(Intent(context, com.lagradost.quicknovel.providers.WtrLabLoginActivity::class.java))
-                    }) { Text("Sign in / Manage WTR-LAB account") }
+                    ) { Text("Refresh session status") }
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            context.startActivity(
+                                Intent(context, com.lagradost.quicknovel.providers.WtrLabLoginActivity::class.java)
+                            )
+                        }
+                    ) { Text("Sign in / Manage WTR-LAB account") }
                     Text("Preferred chapter translation")
+                    Text("QuickNovel requests this mode first. If it is unavailable, Web fallback can be used.")
                     Row {
                         listOf("ai" to "AI", "webplus" to "Web+", "web" to "Web").forEach { (value, label) ->
-                            TextButton(onClick = { mode = value }) {
+                            TextButton(
+                                enabled = !busy,
+                                onClick = { mode = value }
+                            ) {
                                 Text(if (mode == value) "✓ $label" else label)
                             }
                         }
                     }
-                    TextButton(onClick = { fallback = !fallback }) {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { fallback = !fallback }
+                    ) {
                         Text(if (fallback) "✓ Fall back to Web if unavailable" else "Fall back to Web if unavailable")
                     }
-                    TextButton(onClick = { showNotice = !showNotice }) {
-                        Text(if (showNotice) "✓ Show actual translation in chapters" else "Show actual translation in chapters")
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { showNotice = !showNotice }
+                    ) {
+                        Text(if (showNotice) "✓ Show actual translation at chapter start" else "Show actual translation at chapter start")
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    WtrLabProvider.setTranslationMode(context, mode)
-                    WtrLabProvider.setFallbackToWeb(context, fallback)
-                    WtrLabProvider.setShowTranslationNotice(context, showNotice)
-                    showDialog = false
-                    showToast("WTR-LAB settings saved.")
-                }) { Text("Save") }
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        WtrLabProvider.setTranslationMode(context, mode)
+                        WtrLabProvider.setFallbackToWeb(context, fallback)
+                        WtrLabProvider.setShowTranslationNotice(context, showNotice)
+                        showDialog = false
+                        showToast("WTR-LAB settings saved.")
+                    }
+                ) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { showDialog = false }) { Text("Close") }
+                TextButton(
+                    enabled = !busy,
+                    onClick = { showDialog = false }
+                ) { Text("Close") }
             }
         )
     }
 }
-
