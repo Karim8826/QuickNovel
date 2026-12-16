@@ -460,6 +460,8 @@ object WtrLabProvider : MainAPI() {
     override suspend fun loadHtml(url: String): String? {
         val lastError = try {
             return getChapterText(url)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             e
         }
@@ -524,7 +526,7 @@ object WtrLabProvider : MainAPI() {
 
     private suspend fun getChapterText(url: String): String {
         ensureCookieJar(appContextForSettings())
-        val pageResponse = app.get(url)
+        val pageResponse = app.get(url, timeout = 30)
         if (!pageResponse.isSuccessful) {
             throw ErrorLoadingException("WTR-LAB chapter page: HTTP ${pageResponse.code}")
         }
@@ -545,6 +547,7 @@ object WtrLabProvider : MainAPI() {
                     url = "$mainUrl/api/reader/get",
                     headers = mapOf("Accept" to "application/json"),
                     referer = url,
+                    timeout = 30,
                     json = WtrLabReaderRequest.create(
                         rawId = chapter.chapter.rawId,
                         chapterNo = chapter.chapter.order,
@@ -561,7 +564,6 @@ object WtrLabProvider : MainAPI() {
                 if (responseJson.has("success") && !responseJson.path("success").asBoolean()) {
                     throw ErrorLoadingException(responseJson.path("message").asText("$mode request was not successful"))
                 }
-                val responseJson = parseJson<JsonNode>(rawResponse)
                 val inlinePayload = responseJson.path("data").path("data").takeUnless { it.isMissingNode || it.isNull }
                     ?: responseJson.path("data")
                 fun bodyFrom(node: JsonNode): String {
@@ -607,6 +609,8 @@ object WtrLabProvider : MainAPI() {
                 paragraphs = decoded
                 usedMode = mode
                 break
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 errors += "$mode: ${e.message ?: "request failed"}"
             }
@@ -629,7 +633,7 @@ object WtrLabProvider : MainAPI() {
             val scriptUrl = mainUrl.toHttpUrl().resolve(source) ?: continue
             if (scriptUrl.scheme != "https" || !isWtrLabHost(scriptUrl.host)) continue
             try {
-                val response = app.get(scriptUrl.toString())
+                val response = app.get(scriptUrl.toString(), timeout = 30)
                 if (!response.isSuccessful) continue
                 WtrLabEncryptionKey.extract(response.text)?.let { return it }
             } catch (_: Exception) {
