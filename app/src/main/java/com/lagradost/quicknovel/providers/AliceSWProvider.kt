@@ -508,26 +508,32 @@ object AliceSWProvider : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String {
-        val root = try {
-            parseJson<JsonNode>(app.get(url, headers = authHeaders()).text)
+        val response = try {
+            app.get(url, headers = authHeaders(), timeout = 30)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            val message = e.message.orEmpty()
-            if (message.contains("401") || message.contains("Unauthorized", ignoreCase = true)) {
-                return "<p>🔒 AliceSW requires an account to read this chapter. Sign in on AliceSW first. Guest access is limited to the first three chapters per book.</p>"
-            }
-            throw ErrorLoadingException("Unable to load AliceSW chapter: $message")
+            throw ErrorLoadingException("Unable to reach AliceSW chapter API: ${e.message ?: "network error"}")
         }
-
-        val errorCode = root.string("code", "error_code").orEmpty()
-        if (errorCode.contains("LOGIN", ignoreCase = true) ||
+        val responseText = response.text
+        val root = runCatching { parseJson<JsonNode>(responseText) }.getOrNull()
+        val errorCode = root?.string("code", "error_code").orEmpty()
+        val serverMessage = root?.string("message", "error").orEmpty()
+        val loginRequired = errorCode.contains("LOGIN", ignoreCase = true) ||
             errorCode.contains("UNAUTH", ignoreCase = true) ||
-            errorCode.contains("GUEST", ignoreCase = true)
-        ) {
-            return "<p>🔒 AliceSW requires an account to read this chapter. Guest access is limited to the first three chapters per book.</p>"
+            errorCode.contains("GUEST", ignoreCase = true) ||
+            errorCode == "401" || response.code == 401
+        if (loginRequired) {
+            return "<p>🔒 AliceSW requires an account to read this chapter. Sign in on AliceSW first. Guest access is limited to the first three chapters per book.</p>"
         }
-
+        if (!response.isSuccessful) {
+            val detail = serverMessage.ifBlank { responseText.replace(Regex("<[^>]*>"), " ").trim().take(180) }
+            val hint = if (response.code == 403) " The server may be denying this request or presenting an anti-bot challenge." else ""
+            throw ErrorLoadingException("AliceSW chapter API returned HTTP ${response.code}.${hint}${if (detail.isBlank()) "" else " $detail"}")
+        }
+        if (root == null) {
+            throw ErrorLoadingException("AliceSW chapter API returned non-JSON content (HTTP ${response.code}).")
+        }
         val data = root.get("data")?.takeUnless { it.isNull } ?: root
         if (data.get("can_read")?.asBoolean() == false) {
             val paid = data.field("unlock_price", "price")?.takeIf { it.isNumber }?.asDouble()?.let { it > 0 } == true
@@ -537,7 +543,6 @@ object AliceSWProvider : MainAPI() {
                 "<p>🔒 AliceSW requires an account to read this chapter. Guest access is limited to the first three chapters per book.</p>"
             }
         }
-
         return data.string("content")
             ?: throw ErrorLoadingException("AliceSW returned no chapter content.")
     }
