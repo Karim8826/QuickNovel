@@ -1,0 +1,54 @@
+package com.lagradost.quicknovel.providers
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AliceSWReaderExtractionTest {
+    @Test
+    fun extractsParagraphsFromClientRenderedChapterContainer() {
+        val html = """
+            <html><body>
+              <header><p>Navigation text that must not be included in the chapter.</p></header>
+              <main>
+                <div class="chapter-content">
+                  <p>First chapter paragraph with enough text to be meaningful.</p>
+                  <div data-line="2"><span>Second chapter paragraph rendered as a line block.</span></div>
+                </div>
+              </main>
+              <footer><p>Footer text that must not be included.</p></footer>
+            </body></html>
+        """.trimIndent()
+
+        val result = AliceSWProvider.extractWebsiteChapterContent(html)
+
+        assertTrue(result.contains("First chapter paragraph"))
+        assertTrue(result.contains("Second chapter paragraph"))
+        assertTrue(!result.contains("Navigation text"))
+        assertTrue(!result.contains("Footer text"))
+    }
+
+    @Test
+    fun supportsArticleParagraphMarkupWhenNoNamedChapterContainerExists() {
+        val html = """
+            <html><body>
+              <article>
+                <p>Article paragraph one with meaningful chapter content.</p>
+                <p>Article paragraph two with more meaningful chapter content.</p>
+              </article>
+            </body></html>
+        """.trimIndent()
+
+        val result = AliceSWProvider.extractWebsiteChapterContent(html)
+
+        assertEquals(2, Regex("<p").findAll(result).count())
+        assertTrue(result.contains("Article paragraph two"))
+    }
+
+    @Test(expected = com.lagradost.quicknovel.ErrorLoadingException::class)
+    fun rejectsAnAppShellWithoutChapterText() {
+        AliceSWProvider.extractWebsiteChapterContent(
+            "<html><body><main><div id=\"__next\"></div></main></body></html>"
+        )
+    }
+}
