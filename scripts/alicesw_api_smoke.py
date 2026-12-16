@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
-"""Live smoke checks for the public AliceSW v1 API used by AliceSWProvider."""
+"""Live smoke checks for AliceSW's API and JavaScript-rendered chapter reader."""
+import asyncio
 import json
-from html.parser import HTMLParser
 import urllib.error
 import urllib.parse
 import urllib.request
 
+from playwright.async_api import async_playwright
+
 BASE = "https://alicesw5.homes"
+SITE = "https://www.alicesw.com"
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "User-Agent": USER_AGENT,
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "zh-CN,zh;q=0.9",
 }
+
 
 def get_json(path, timeout=40):
     request = urllib.request.Request(BASE + path, headers=HEADERS)
@@ -27,8 +35,10 @@ def get_json(path, timeout=40):
     except json.JSONDecodeError as error:
         raise RuntimeError(f"{path}: response was not JSON: {raw[:160]!r}") from error
 
+
 def unwrap(payload):
     return payload.get("data", payload) if isinstance(payload, dict) else payload
+
 
 def items(payload):
     data = unwrap(payload)
@@ -41,48 +51,98 @@ def items(payload):
                 return value
     return []
 
-class ChapterParagraphParser(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.in_paragraph = 0
-        self.parts = []
-        self.current = []
 
-    def handle_starttag(self, tag, attrs):
-        if tag == "p":
-            self.in_paragraph += 1
-
-    def handle_endtag(self, tag):
-        if tag == "p" and self.in_paragraph:
-            text = "".join(self.current).strip()
-            if text:
-                self.parts.append(text)
-            self.current = []
-            self.in_paragraph -= 1
-
-    def handle_data(self, data):
-        if self.in_paragraph:
-            self.current.append(data)
-
-
-def check_public_reader_fallback(chapter_id):
-    url = f"https://www.alicesw.com/read/{chapter_id}"
-    headers = {
-        "User-Agent": HEADERS["User-Agent"],
-        "Accept": "text/html,application/xhtml+xml",
-        "Accept-Language": "zh-CN,zh;q=0.9",
-        "Referer": "https://www.alicesw.com/",
+async def check_public_reader_fallback(chapter_id):
+    url = f"{SITE}/read/{chapter_id}"
+    selector_script = """
+    () => {
+      const semanticSelectors = [
+        "[class*=chapter-content]",
+        "[class*=chapter-body]",
+        "[class*=reader-content]",
+        "[class*=read-content]",
+        "[class*=chapter-text]"
+      ];
+      const candidates = [];
+      for (const selector of semanticSelectors) {
+        for (const element of document.querySelectorAll(selector)) {
+          if ((element.innerText || "").trim().length >= 20 && !candidates.includes(element)) {
+            candidates.push(element);
+          }
+        }
+      }
+      candidates.sort((a, b) =>
+        (b.innerText || "").trim().length - (a.innerText || "").trim().length
+      );
+      const root = candidates[0] || document.querySelector("article") ||
+                   document.querySelector("main") || document.body;
+      const matching = Array.from(root.querySelectorAll(
+        "p, [data-line], .wtr-line, [class*=paragraph], [class*=line]"
+      ));
+      const leaves = matching.filter(node =>
+        (node.innerText || "").trim().length > 0 &&
+        !matching.some(other => other !== node && node.contains(other))
+      );
+      const blocks = leaves.map(node => (node.innerText || "").trim()).filter(Boolean);
+      const text = (blocks.length ? blocks.join("\\n") : (root.innerText || "")).trim();
+      return {
+        text,
+        htmlLength: (root.outerHTML || "").length,
+        selector: candidates.length ? "semantic chapter container" :
+                  (root.tagName || "BODY").toLowerCase()
+      };
     }
-    request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=30) as response:
-        html = response.read().decode("utf-8", errors="replace")
-    parser = ChapterParagraphParser()
-    parser.feed(html)
-    text = "\n".join(parser.parts)
-    if len(text) < 200:
-        raise RuntimeError("AliceSW public reader page did not expose readable chapter paragraphs")
-    print(f"PASS public website chapter fallback ({len(text)} characters)")
-    return text
+    """
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        try:
+            page = await browser.new_page(user_agent=USER_AGENT, locale="zh-CN")
+            response = await page.goto(url, wait_until="domcontentloaded", timeout=45_000)
+            if response is None:
+                raise RuntimeError("AliceSW reader navigation returned no HTTP response")
+            if response.status >= 400:
+                raise RuntimeError(f"AliceSW public reader returned HTTP {response.status}")
+            try:
+                await page.wait_for_function(
+                    """() => {
+                      const selectors = [
+                        "[class*=chapter-content]", "[class*=chapter-body]",
+                        "[class*=reader-content]", "[class*=read-content]",
+                        "[class*=chapter-text]", "article", "main"
+                      ];
+                      let nodes = [];
+                      for (const selector of selectors) {
+                        nodes.push(...document.querySelectorAll(selector));
+                      }
+                      const usable = nodes.some(node =>
+                        (node.innerText || "").trim().length >= 200
+                      );
+                      return usable;
+                    }""",
+                    timeout=45_000,
+                )
+            except Exception as error:
+                title = await page.title()
+                preview = (await page.locator("body").inner_text())[:240].replace("\\n", " ")
+                raise RuntimeError(
+                    f"AliceSW reader did not render chapter text (title={title!r}, body={preview!r})"
+                ) from error
+
+            result = await page.evaluate(selector_script)
+            text = result.get("text", "").strip()
+            if len(text) < 200:
+                raise RuntimeError(
+                    "AliceSW rendered page but extraction found too little chapter text "
+                    f"({len(text)} chars, selector={result.get('selector')}, "
+                    f"html={result.get('htmlLength')})"
+                )
+            print(
+                "PASS public website chapter fallback "
+                f"({len(text)} characters; {result.get('selector')})"
+            )
+            return text
+        finally:
+            await browser.close()
 
 
 def check(label, fn):
@@ -90,7 +150,8 @@ def check(label, fn):
     print(f"PASS {label}")
     return result
 
-def main():
+
+async def main():
     categories = check("categories endpoint", lambda: get_json("/api/v1/categories"))
     assert isinstance(unwrap(categories), (list, dict)), "unexpected categories response"
 
@@ -115,8 +176,6 @@ def main():
     found = items(search)
     assert found, "Chinese search returned no books"
 
-    # English text is accepted by the same endpoint; the Android provider
-    # additionally translates it to Chinese and merges both result sets.
     english_query = urllib.parse.quote("fantasy")
     english_search = check(
         "English-query search endpoint",
@@ -124,9 +183,11 @@ def main():
     )
     assert isinstance(items(english_search), list), "English search response has an unexpected shape"
 
-    candidates = [book for book in books + found if isinstance(book, dict) and book.get("id")]
-    # Use a small catalogue for CI; choosing the largest book can make the live
-    # smoke test wait over 90 seconds on AliceSW's known huge-book endpoint.
+    candidates = [
+        book for book in books + found
+        if isinstance(book, dict) and book.get("id") and int(book.get("chapter_count") or 0) > 0
+    ]
+    assert candidates, "catalogues contained no books with chapters"
     candidates.sort(key=lambda book: int(book.get("chapter_count") or 0))
     book = candidates[0]
     book_id = book["id"]
@@ -141,11 +202,14 @@ def main():
     )
     chapters = items(catalogue_payload)
     assert chapters, "chapter catalogue returned no chapters"
-    chapter_no = chapters[0].get("chapter_no") or chapters[0].get("chapter_number") or chapters[0].get("id")
+    chapter = chapters[0]
+    chapter_no = chapter.get("chapter_no") or chapter.get("chapter_number") or chapter.get("id")
     assert chapter_no is not None, "first chapter has no chapter number"
-    # The legacy API's chapter_no and the current site's /read/{id} route are
-    # distinct identifiers in some catalogue responses.
-    website_chapter_id = chapters[0].get("id") or chapter_no
+    website_chapter_id = chapter.get("id") or chapter.get("chapter_id") or chapter_no
+    print(
+        "INFO chapter identifiers "
+        f"api={chapter_no} website={website_chapter_id} fields={','.join(sorted(chapter.keys()))}"
+    )
 
     try:
         chapter_payload = check(
@@ -155,17 +219,18 @@ def main():
     except RuntimeError as error:
         if "HTTP 403" not in str(error):
             raise
-        print("INFO legacy chapter API returned HTTP 403; validating the public website fallback")
-        check_public_reader_fallback(website_chapter_id)
+        print("INFO legacy chapter API returned HTTP 403; validating JavaScript website fallback")
+        await check_public_reader_fallback(website_chapter_id)
     else:
-        chapter = unwrap(chapter_payload)
-        assert isinstance(chapter, dict), "chapter response is not an object"
-        if chapter.get("can_read") is False:
-            print("INFO first selected chapter is locked for guest access; endpoint responded correctly")
+        chapter_data = unwrap(chapter_payload)
+        assert isinstance(chapter_data, dict), "chapter response is not an object"
+        if chapter_data.get("can_read") is False:
+            print("INFO selected chapter is locked for guest access; API access-control response is valid")
         else:
-            assert chapter.get("content"), "chapter response has no content"
+            assert chapter_data.get("content"), "chapter response has no content"
 
     print(f"PASS AliceSW live smoke suite (book id {book_id}, {len(chapters)} chapters returned)")
 
+
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
