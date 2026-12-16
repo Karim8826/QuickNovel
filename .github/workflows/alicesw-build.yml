@@ -60,9 +60,17 @@ jobs:
 
   live-api-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Test AliceSW live API
-        run: python3 scripts/alicesw_api_smoke.py
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install --upgrade pip playwright
+          python -m playwright install --with-deps chromium
+      - name: Test AliceSW live API and rendered reader
+        run: python scripts/alicesw_api_smoke.py
