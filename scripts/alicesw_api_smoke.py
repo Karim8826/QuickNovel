@@ -141,8 +141,11 @@ def main():
     )
     chapters = items(catalogue_payload)
     assert chapters, "chapter catalogue returned no chapters"
-    chapter_no = chapters[0].get("chapter_no") or chapters[0].get("chapter_number")
+    chapter_no = chapters[0].get("chapter_no") or chapters[0].get("chapter_number") or chapters[0].get("id")
     assert chapter_no is not None, "first chapter has no chapter number"
+    # The legacy API's chapter_no and the current site's /read/{id} route are
+    # distinct identifiers in some catalogue responses.
+    website_chapter_id = chapters[0].get("id") or chapter_no
 
     try:
         chapter_payload = check(
@@ -153,7 +156,7 @@ def main():
         if "HTTP 403" not in str(error):
             raise
         print("INFO legacy chapter API returned HTTP 403; validating the public website fallback")
-        check_public_reader_fallback(chapter_no)
+        check_public_reader_fallback(website_chapter_id)
     else:
         chapter = unwrap(chapter_payload)
         assert isinstance(chapter, dict), "chapter response is not an object"
