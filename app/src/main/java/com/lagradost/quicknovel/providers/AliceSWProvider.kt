@@ -552,7 +552,7 @@ object AliceSWProvider : MainAPI() {
             return "<p>🔒 AliceSW requires an account to read this chapter. Sign in on AliceSW first. Guest access is limited to the first three chapters per book.</p>"
         }
         val data = root?.get("data")?.takeUnless { it.isNull } ?: root
-        if (data?.get("can_read")?.asBoolean() == false) {
+        if (data != null && data.get("can_read")?.asBoolean() == false) {
             val paid = data.field("unlock_price", "price")?.takeIf { it.isNumber }?.asDouble()?.let { it > 0 } == true
             return if (paid) {
                 "<p>🔒 This AliceSW chapter is locked or paid. Unlock it on AliceSW before reading it here.</p>"
