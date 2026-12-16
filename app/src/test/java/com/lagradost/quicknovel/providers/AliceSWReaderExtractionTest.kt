@@ -45,6 +45,13 @@ class AliceSWReaderExtractionTest {
         assertTrue(result.contains("Article paragraph two"))
     }
 
+    @Test
+    fun detectsExplicitSignInAndUnlockGates() {
+        assertTrue(AliceSWProvider.isWebsiteAccessGate("Please log in to read this chapter."))
+        assertTrue(AliceSWProvider.isWebsiteAccessGate("请登录后阅读本章"))
+        assertTrue(!AliceSWProvider.isWebsiteAccessGate("The hero entered the palace."))
+    }
+
     @Test(expected = com.lagradost.quicknovel.ErrorLoadingException::class)
     fun rejectsAnAppShellWithoutChapterText() {
         AliceSWProvider.extractWebsiteChapterContent(

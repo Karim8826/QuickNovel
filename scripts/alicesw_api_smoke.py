@@ -29,7 +29,8 @@ def get_json(path, timeout=40):
                 raise RuntimeError(f"{path}: HTTP {response.status}")
             raw = response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
-        raise RuntimeError(f"{path}: HTTP {error.code}") from error
+        body = error.read().decode("utf-8", errors="replace").strip().replace("\\n", " ")
+        raise RuntimeError(f"{path}: HTTP {error.code}; body={body[:180]!r}") from error
     try:
         return json.loads(raw)
     except json.JSONDecodeError as error:
@@ -203,6 +204,11 @@ async def main():
         if isinstance(book, dict) and book.get("id") and int(book.get("chapter_count") or 0) > 0
     ]
     assert candidates, "catalogues contained no books with chapters"
+    multi_chapter_candidates = [
+        book for book in candidates if int(book.get("chapter_count") or 0) >= 3
+    ]
+    if multi_chapter_candidates:
+        candidates = multi_chapter_candidates
     candidates.sort(key=lambda book: int(book.get("chapter_count") or 0))
     book = candidates[0]
     book_id = book["id"]
@@ -217,12 +223,24 @@ async def main():
     )
     chapters = items(catalogue_payload)
     assert chapters, "chapter catalogue returned no chapters"
-    chapter = chapters[0]
+
+    def chapter_order(item):
+        raw = item.get("chapter_no") or item.get("chapter_number") or item.get("id")
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return 0
+
+    chapters = sorted(chapters, key=chapter_order)
+    if int(book.get("chapter_count") or 0) >= 3:
+        assert len(chapters) >= 3, "multi-chapter book returned fewer than three catalogue entries"
+    first_three = chapters[:3]
+    chapter = first_three[0]
     chapter_no = chapter.get("chapter_no") or chapter.get("chapter_number") or chapter.get("id")
     assert chapter_no is not None, "first chapter has no chapter number"
     website_chapter_id = chapter.get("id") or chapter.get("chapter_id") or chapter_no
     print(
-        "INFO chapter identifiers "
+        "INFO first chapter identifiers "
         f"api={chapter_no} website={website_chapter_id} fields={','.join(sorted(chapter.keys()))}"
     )
 
@@ -234,8 +252,13 @@ async def main():
     except RuntimeError as error:
         if "HTTP 403" not in str(error):
             raise
-        print("INFO legacy chapter API returned HTTP 403; validating JavaScript website fallback")
-        await check_public_reader_fallback(website_chapter_id)
+        print(f"INFO legacy chapter API denied access: {error}")
+        print("INFO validating public reader fallback for the first three chapters")
+        for index, item in enumerate(first_three, start=1):
+            api_id = item.get("chapter_no") or item.get("chapter_number") or item.get("id")
+            site_id = item.get("id") or item.get("chapter_id") or api_id
+            print(f"INFO checking free chapter {index}: api={api_id} website={site_id}")
+            await check_public_reader_fallback(site_id)
     else:
         chapter_data = unwrap(chapter_payload)
         assert isinstance(chapter_data, dict), "chapter response is not an object"

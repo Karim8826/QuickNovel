@@ -517,6 +517,25 @@ object AliceSWProvider : MainAPI() {
      * reader page remains available. Use the public reader page as a fallback only
      * after an API access-denied response; the API remains the preferred path.
      */
+    internal fun isWebsiteAccessGate(text: String): Boolean {
+        val normalized = text.lowercase()
+        return listOf(
+            "please log in to read",
+            "please login to read",
+            "sign in to read",
+            "sign in to continue reading",
+            "login required",
+            "unlock this chapter",
+            "chapter is locked",
+            "请登录后阅读",
+            "登录后阅读",
+            "请先登录",
+            "本章需要登录",
+            "解锁本章",
+            "章节已锁定"
+        ).any { normalized.contains(it) }
+    }
+
     /**
      * Parse reader HTML after the page has been rendered. The current AliceSW
      * reader is a client-rendered Next.js page; a plain HTTP GET often returns
@@ -552,6 +571,9 @@ object AliceSWProvider : MainAPI() {
         val chapterText = blocks.joinToString("\n") { it.first }
             .ifBlank { root.text().trim() }
 
+        if (chapterText.length < 400 && isWebsiteAccessGate(chapterText)) {
+            throw ErrorLoadingException("AliceSW website reader indicates this chapter requires sign-in or unlocking.")
+        }
         if (chapterText.length < 20) {
             throw ErrorLoadingException(
                 "AliceSW reader rendered, but no chapter text was found (extracted ${chapterText.length} characters)."
@@ -622,7 +644,10 @@ object AliceSWProvider : MainAPI() {
                 }, 500);
             })();
         """.trimIndent()
-        val renderedHtml = WebViewResolver(scriptToFinish = script).getHtml(
+        val renderedHtml = WebViewResolver(
+            userAgent = requestHeaders["User-Agent"],
+            scriptToFinish = script
+        ).getHtml(
             url = websiteUrl,
             referer = "https://www.alicesw.com/"
         ) ?: throw ErrorLoadingException("AliceSW website reader did not return rendered HTML.")
@@ -652,39 +677,42 @@ object AliceSWProvider : MainAPI() {
             errorCode.contains("UNAUTH", ignoreCase = true) ||
             errorCode.contains("GUEST", ignoreCase = true) ||
             errorCode == "401" || response.code == 401
-        if (loginRequired) {
+        val data = root?.get("data")?.takeUnless { it.isNull } ?: root
+        val cannotRead = data?.get("can_read")?.asBoolean() == false
+        val paid = cannotRead &&
+            data?.field("unlock_price", "price")?.takeIf { it.isNumber }?.asDouble()?.let { it > 0 } == true
+
+        // A paid lock is authoritative. For ordinary 401/403 responses, however,
+        // try the public reader first: the legacy API can reject a free chapter
+        // even when the current website reader still serves it.
+        if (paid) {
+            return "<p>🔒 This AliceSW chapter is locked or paid. Unlock it on AliceSW before reading it here.</p>"
+        }
+        if (!response.isSuccessful && response.code in setOf(401, 403)) {
+            val chapterId = websiteChapterId.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
+                ?: throw ErrorLoadingException("AliceSW denied the chapter API request (HTTP ${response.code}) and the website chapter ID was invalid.")
+            return try {
+                loadWebsiteChapter(chapterId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (fallbackError: Exception) {
+                throw ErrorLoadingException(
+                    "AliceSW chapter API returned HTTP ${response.code} and website fallback failed: ${fallbackError.message ?: "unknown error"}"
+                )
+            }
+        }
+        if (loginRequired || cannotRead) {
             return "<p>🔒 AliceSW requires an account to read this chapter. Sign in on AliceSW first. Guest access is limited to the first three chapters per book.</p>"
         }
-        val data = root?.get("data")?.takeUnless { it.isNull } ?: root
-        if (data != null && data.get("can_read")?.asBoolean() == false) {
-            val paid = data.field("unlock_price", "price")?.takeIf { it.isNumber }?.asDouble()?.let { it > 0 } == true
-            return if (paid) {
-                "<p>🔒 This AliceSW chapter is locked or paid. Unlock it on AliceSW before reading it here.</p>"
-            } else {
-                "<p>🔒 AliceSW requires an account to read this chapter. Guest access is limited to the first three chapters per book.</p>"
-            }
-        }
         if (!response.isSuccessful) {
-            if (response.code == 403) {
-                val chapterId = websiteChapterId.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
-                    ?: throw ErrorLoadingException("AliceSW denied the chapter API request (HTTP 403) and the website chapter ID was invalid.")
-                return try {
-                    loadWebsiteChapter(chapterId)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (fallbackError: Exception) {
-                    throw ErrorLoadingException(
-                        "AliceSW chapter API returned HTTP 403 and website fallback failed: ${fallbackError.message ?: "unknown error"}"
-                    )
-                }
-            }
             val detail = serverMessage.ifBlank { responseText.replace(Regex("<[^>]*>"), " ").trim().take(180) }
             throw ErrorLoadingException("AliceSW chapter API returned HTTP ${response.code}${if (detail.isBlank()) "" else ": $detail"}")
         }
         if (root == null || data == null) {
             throw ErrorLoadingException("AliceSW chapter API returned non-JSON content (HTTP ${response.code}).")
         }
-        return data.string("content")
-            ?: throw ErrorLoadingException("AliceSW returned no chapter content.")
+        return data.string("content")?.takeIf { it.isNotBlank() }
+            ?: loadWebsiteChapter(websiteChapterId)
+
     }
 }
