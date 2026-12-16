@@ -114,7 +114,7 @@ class WtrLabLoginActivity : AppCompatActivity() {
         addressBar = android.widget.EditText(this).apply {
             hint = "https://wtr-lab.com/…"
             textSize = 13f
-            singleLine = true
+            setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setText("https://wtr-lab.com/en")
             setSelectAllOnFocus(true)
