@@ -78,7 +78,7 @@ def check_public_reader_fallback(chapter_id):
         html = response.read().decode("utf-8", errors="replace")
     parser = ChapterParagraphParser()
     parser.feed(html)
-    text = "\\n".join(parser.parts)
+    text = "\n".join(parser.parts)
     if len(text) < 200:
         raise RuntimeError("AliceSW public reader page did not expose readable chapter paragraphs")
     print(f"PASS public website chapter fallback ({len(text)} characters)")
