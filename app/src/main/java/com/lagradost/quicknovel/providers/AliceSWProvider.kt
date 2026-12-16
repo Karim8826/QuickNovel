@@ -591,16 +591,16 @@ object AliceSWProvider : MainAPI() {
                         "main"
                     ];
                     var candidates = [];
-                    selectors.forEach(function(selector) {
+                    selectors.slice(0, 5).forEach(function(selector) {
                         document.querySelectorAll(selector).forEach(function(element) {
                             var text = (element.innerText || "").trim();
                             if (text.length >= 20 && !candidates.includes(element)) candidates.push(element);
                         });
                     });
                     candidates.sort(function(a, b) {
-                        return (a.innerText || "").trim().length - (b.innerText || "").trim().length;
+                        return (b.innerText || "").trim().length - (a.innerText || "").trim().length;
                     });
-                    var target = candidates[0] || document.body;
+                    var target = candidates[0] || document.querySelector("article") || document.querySelector("main") || document.body;
                     var text = (target && target.innerText || "").trim();
                     if (text.length >= 100 && text === previousText) {
                         stableCount++;
@@ -611,7 +611,7 @@ object AliceSWProvider : MainAPI() {
                     if (text.length >= 100 && stableCount >= 2) {
                         finished = true;
                         clearInterval(timer);
-                        NativeAndroid.onElementFound(target.innerHTML);
+                        NativeAndroid.onElementFound(target.outerHTML);
                     } else if (attempts >= 60) {
                         finished = true;
                         clearInterval(timer);
