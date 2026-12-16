@@ -123,6 +123,37 @@ object WtrLabProvider : MainAPI() {
     )
 
 
+    private fun imageUrlFromElement(element: org.jsoup.nodes.Element?): String? {
+        if (element == null) return null
+        val candidate = listOf("src", "data-src", "data-lazy-src", "data-original", "data-image")
+            .firstNotNullOfOrNull { key -> element.attr(key).takeIf { it.isNotBlank() } }
+            ?: element.attr("srcset").substringBefore(',').trim().substringBefore(' ')
+                .takeIf { it.isNotBlank() }
+            ?: Regex("""url\(['"]?(.*?)['"]?\)""")
+                .find(element.attr("style"))?.groupValues?.getOrNull(1)
+        return candidate?.takeIf { it.isNotBlank() }?.let { fixUrlNull(it) }
+    }
+
+    private fun imageUrlFromJson(node: JsonNode): String? {
+        if (node.isObject) {
+            val fields = node.fields()
+            while (fields.hasNext()) {
+                val field = fields.next()
+                val key = field.key.lowercase()
+                val value = field.value
+                if ((key.contains("image") || key.contains("cover") || key.contains("poster")) &&
+                    value.isTextual && value.asText().isNotBlank()
+                ) {
+                    return fixUrlNull(value.asText())
+                }
+                imageUrlFromJson(value)?.let { return it }
+            }
+        } else if (node.isArray) {
+            node.forEach { child -> imageUrlFromJson(child)?.let { return it } }
+        }
+        return null
+    }
+
     override suspend fun loadMainPage(
         page: Int,
         mainCategory: String?,
@@ -132,12 +163,22 @@ object WtrLabProvider : MainAPI() {
         val url =
             "$mainUrl/en/novel-list?page=$page&status=$mainCategory&orderBy=$orderBy&genre=$tag"
         val doc = app.get(url).document
-        val returnValue = doc.select(".series-list>div").mapNotNull { select ->
-            val titleHolder = select.selectFirst("a") ?: return@mapNotNull null
+        val cards = doc.select(".series-list>div").ifEmpty {
+            doc.select("a[href*='/novel/']").map { it.parent() }.distinct()
+        }
+        val returnValue = cards.mapNotNull { select ->
+            val titleHolder = select.selectFirst("a[href*='/novel/']") ?: select.selectFirst("a")
+                ?: return@mapNotNull null
             val href = titleHolder.attr("href")
-            val name = titleHolder.attr("title")
+            val name = titleHolder.attr("title").ifBlank {
+                titleHolder.selectFirst("img")?.attr("alt").orEmpty().ifBlank { titleHolder.text().trim() }
+            }
+            if (name.isBlank() || href.isBlank()) return@mapNotNull null
             newSearchResponse(name, href) {
-                posterUrl = fixUrlNull(select.selectFirst("a img")?.attr("src"))
+                posterUrl = imageUrlFromElement(titleHolder.selectFirst("img"))
+                    ?: imageUrlFromElement(select.selectFirst("img"))
+                    ?: imageUrlFromElement(titleHolder)
+                    ?: imageUrlFromElement(select)
                 posterHeaders = mapOf(CommonHeaders.useCloudflareKillerHeader to "false")
             }
         }
@@ -147,12 +188,22 @@ object WtrLabProvider : MainAPI() {
     override suspend fun search(query: String): List<SearchResponse> {
         val url = "$mainUrl/en/novel-finder?text=${query.replace(" ", "+")}"
         val doc = app.get(url).document
-        return doc.select(".series-list>div").mapNotNull { select ->
-            val titleHolder = select.selectFirst("a") ?: return@mapNotNull null
+        val cards = doc.select(".series-list>div").ifEmpty {
+            doc.select("a[href*='/novel/']").map { it.parent() }.distinct()
+        }
+        return cards.mapNotNull { select ->
+            val titleHolder = select.selectFirst("a[href*='/novel/']") ?: select.selectFirst("a")
+                ?: return@mapNotNull null
             val href = titleHolder.attr("href")
-            val name = titleHolder.attr("title")
+            val name = titleHolder.attr("title").ifBlank {
+                titleHolder.selectFirst("img")?.attr("alt").orEmpty().ifBlank { titleHolder.text().trim() }
+            }
+            if (name.isBlank() || href.isBlank()) return@mapNotNull null
             newSearchResponse(name, href) {
-                posterUrl = fixUrlNull(select.selectFirst("a img")?.attr("src"))
+                posterUrl = imageUrlFromElement(titleHolder.selectFirst("img"))
+                    ?: imageUrlFromElement(select.selectFirst("img"))
+                    ?: imageUrlFromElement(titleHolder)
+                    ?: imageUrlFromElement(select)
             }
         }
     }
@@ -198,7 +249,9 @@ object WtrLabProvider : MainAPI() {
         val id = chaptersJson.props.pageProps.serie.serieData.id.toString()
         return newStreamResponse(title, url, chapters) {
             synopsis = doc.selectFirst(".desc-wrap")?.text()
-            posterUrl = fixUrlNull(doc.selectFirst(".image-wrap > img")?.attr("src"))
+            posterUrl = imageUrlFromElement(
+                doc.selectFirst(".image-wrap img, [class*=cover] img, [class*=poster] img, main img")
+            ) ?: imageUrlFromJson(parseJson<JsonNode>(json).path("props").path("pageProps").path("serie").path("serie_data"))
             val details = doc.select("div.detail-buttons div")
             details.forEach { div ->
                 if (div.text().contains("Views")) {
