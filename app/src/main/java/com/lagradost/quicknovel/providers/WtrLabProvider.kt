@@ -35,6 +35,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -164,7 +165,7 @@ object WtrLabProvider : MainAPI() {
             "$mainUrl/en/novel-list?page=$page&status=$mainCategory&orderBy=$orderBy&genre=$tag"
         val doc = app.get(url).document
         val cards = doc.select(".series-list>div").ifEmpty {
-            doc.select("a[href*='/novel/']").map { it.parent() }.distinct()
+            doc.select("a[href*='/novel/']").mapNotNull { it.parent() }.distinct()
         }
         val returnValue = cards.mapNotNull { select ->
             val titleHolder = select.selectFirst("a[href*='/novel/']") ?: select.selectFirst("a")
@@ -189,7 +190,7 @@ object WtrLabProvider : MainAPI() {
         val url = "$mainUrl/en/novel-finder?text=${query.replace(" ", "+")}"
         val doc = app.get(url).document
         val cards = doc.select(".series-list>div").ifEmpty {
-            doc.select("a[href*='/novel/']").map { it.parent() }.distinct()
+            doc.select("a[href*='/novel/']").mapNotNull { it.parent() }.distinct()
         }
         return cards.mapNotNull { select ->
             val titleHolder = select.selectFirst("a[href*='/novel/']") ?: select.selectFirst("a")
