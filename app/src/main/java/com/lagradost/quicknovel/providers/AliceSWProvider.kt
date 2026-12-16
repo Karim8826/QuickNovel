@@ -1,5 +1,6 @@
 package com.lagradost.quicknovel.providers
 
+import android.util.Log
 import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.MainActivity
@@ -365,7 +366,9 @@ object AliceSWProvider : MainAPI() {
                 chapter.string("display_title", "title", "name") ?: "Chapter $chapterNo",
                 translations
             ) ?: "Chapter $chapterNo"
-            newChapterData(chapterTitle, "$mainUrl/api/v1/chapters/$chapterNo")
+            // chapter_no is the legacy API identifier; id is the current website reader route.
+            val websiteChapterId = chapter.string("id", "chapter_id") ?: chapterNo
+            newChapterData(chapterTitle, "$mainUrl/api/v1/chapters/$chapterNo?website_chapter_id=$websiteChapterId")
         }
 
         return newStreamResponse(title, apiUrl, chapters, fix = false) {
@@ -435,7 +438,7 @@ object AliceSWProvider : MainAPI() {
             val sourceTitle = chapter.string("display_title", "title", "name") ?: "Chapter $chapterNo"
             AliceSWExportChapter(
                 title = translated(sourceTitle, translations) ?: "Chapter $chapterNo",
-                url = "$mainUrl/api/v1/chapters/$chapterNo"
+                url = "$mainUrl/api/v1/chapters/$chapterNo?website_chapter_id=${chapter.string("id", "chapter_id") ?: chapterNo}"
             )
         }
         if (chapters.isEmpty()) throw ErrorLoadingException("AliceSW chapter catalogue contained no usable chapter IDs")
@@ -514,6 +517,7 @@ object AliceSWProvider : MainAPI() {
      */
     private suspend fun loadWebsiteChapter(chapterId: String): String {
         val websiteUrl = "https://www.alicesw.com/read/$chapterId"
+        Log.i("AliceSWProvider", "website_fallback_start chapterId=$chapterId")
         val headers = requestHeaders.toMutableMap().apply {
             put("Accept", "text/html,application/xhtml+xml")
             put("Referer", "https://www.alicesw.com/")
@@ -525,14 +529,27 @@ object AliceSWProvider : MainAPI() {
         val document = page.document
         val contentRoot = document.selectFirst("main") ?: document.body()
         val paragraphs = contentRoot.select("p")
-            .filter { it.text().isNotBlank() && it.text().length > 20 }
+            .filter {
+                it.text().isNotBlank() &&
+                    it.text().length > 20 &&
+                    it.parents().none { parent ->
+                        parent.tagName() in setOf("nav", "header", "footer") ||
+                            parent.className().contains("recommend", ignoreCase = true)
+                    }
+            }
         if (paragraphs.isEmpty()) {
-            throw ErrorLoadingException("AliceSW website reader loaded, but its chapter text could not be located.")
+            Log.e("AliceSWProvider", "website_fallback_empty chapterId=$chapterId title=${document.title()} htmlChars=${page.text.length}")
+            throw ErrorLoadingException("AliceSW website reader loaded, but its chapter text could not be located (HTML ${page.text.length} chars, title: ${document.title()}).")
         }
-        return paragraphs.joinToString("\\n") { "<p>${it.html()}</p>" }
+        Log.i("AliceSWProvider", "website_fallback_success chapterId=$chapterId paragraphs=${paragraphs.size}")
+        return paragraphs.joinToString("\n") { "<p>${it.html()}</p>" }
     }
 
     override suspend fun loadHtml(url: String): String {
+        val apiChapterId = url.substringBefore('?').substringAfterLast('/')
+        val websiteChapterId = Regex("[?&]website_chapter_id=([^&]+)")
+            .find(url)?.groupValues?.get(1) ?: apiChapterId
+        Log.i("AliceSWProvider", "chapter_request apiChapterId=$apiChapterId websiteChapterId=$websiteChapterId")
         val response = try {
             app.get(url, headers = authHeaders(), timeout = 30)
         } catch (cancelled: CancellationException) {
@@ -541,6 +558,7 @@ object AliceSWProvider : MainAPI() {
             throw ErrorLoadingException("Unable to reach AliceSW chapter API: ${e.message ?: "network error"}")
         }
         val responseText = response.text
+        Log.i("AliceSWProvider", "chapter_api_response chapterId=$apiChapterId http=${response.code} chars=${responseText.length}")
         val root = runCatching { parseJson<JsonNode>(responseText) }.getOrNull()
         val errorCode = root?.string("code", "error_code").orEmpty()
         val serverMessage = root?.string("message", "error").orEmpty()
@@ -562,8 +580,8 @@ object AliceSWProvider : MainAPI() {
         }
         if (!response.isSuccessful) {
             if (response.code == 403) {
-                val chapterId = url.substringAfterLast('/').takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
-                    ?: throw ErrorLoadingException("AliceSW denied the chapter API request (HTTP 403) and the chapter ID was invalid.")
+                val chapterId = websiteChapterId.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
+                    ?: throw ErrorLoadingException("AliceSW denied the chapter API request (HTTP 403) and the website chapter ID was invalid.")
                 return try {
                     loadWebsiteChapter(chapterId)
                 } catch (fallbackError: Exception) {
