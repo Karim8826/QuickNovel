@@ -223,13 +223,18 @@ class WebViewResolver(
                     class MyJavaScriptInterface {
                         @JavascriptInterface
                         fun onElementFound(html: String) {
-                            //println("---------------------------------")
-                            //println(html)
-                            //println("---------------------------------")
-
                             CookieManager.getInstance().flush()
                             if (deferredResponse.isActive) {
                                 deferredResponse.complete(html to extraRequestList)
+                            }
+                        }
+
+                        @JavascriptInterface
+                        fun onElementError(message: String) {
+                            if (deferredResponse.isActive) {
+                                deferredResponse.completeExceptionally(
+                                    IllegalStateException(message.take(500))
+                                )
                             }
                         }
                     }
