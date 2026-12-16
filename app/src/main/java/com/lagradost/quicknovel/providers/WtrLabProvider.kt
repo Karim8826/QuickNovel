@@ -528,13 +528,16 @@ object WtrLabProvider : MainAPI() {
 
     private suspend fun getChapterText(url: String): String {
         ensureCookieJar(appContextForSettings())
+        Log.i("WtrLabProvider", "chapter_page_request")
         val pageResponse = app.get(url, timeout = 30)
+        Log.i("WtrLabProvider", "chapter_page_response http=${pageResponse.code} chars=${pageResponse.text.length}")
         if (!pageResponse.isSuccessful) {
             throw ErrorLoadingException("WTR-LAB chapter page: HTTP ${pageResponse.code}")
         }
         val doc = pageResponse.document
         val jsonNode = doc.selectFirst("#__NEXT_DATA__")
         val json = jsonNode?.data() ?: throw ErrorLoadingException("No chapter metadata")
+        Log.i("WtrLabProvider", "chapter_metadata_parsed")
         val chaptersJson = parseJson<LoadJsonResponse.Root>(json)
         val chapter = chaptersJson.props.pageProps.serie
         val context = appContextForSettings()
