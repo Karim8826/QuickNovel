@@ -44,15 +44,12 @@ def items(payload):
 class ChapterParagraphParser(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.in_main = 0
         self.in_paragraph = 0
         self.parts = []
         self.current = []
 
     def handle_starttag(self, tag, attrs):
-        if tag == "main":
-            self.in_main += 1
-        if tag == "p" and self.in_main:
+        if tag == "p":
             self.in_paragraph += 1
 
     def handle_endtag(self, tag):
@@ -62,8 +59,6 @@ class ChapterParagraphParser(HTMLParser):
                 self.parts.append(text)
             self.current = []
             self.in_paragraph -= 1
-        if tag == "main" and self.in_main:
-            self.in_main -= 1
 
     def handle_data(self, data):
         if self.in_paragraph:
