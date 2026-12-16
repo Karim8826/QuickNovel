@@ -601,7 +601,8 @@ object WtrLabProvider : MainAPI() {
                 )
                 val inlinePayload = inlineCandidates.firstOrNull { !it.isMissingNode && !it.isNull && bodyFrom(it).isNotBlank() }
                     ?: responseJson.path("data").path("data")
-                var body = bodyFrom(inlinePayload)
+                var bodyPayload = inlinePayload
+                var body = bodyFrom(bodyPayload)
                 if (body.isBlank()) {
                     val contentUrl = responseJson.path("content_url").takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
                         ?: responseJson.path("data").path("content_url").takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
@@ -630,14 +631,15 @@ object WtrLabProvider : MainAPI() {
                     )
                     val contentPayload = contentCandidates.firstOrNull { !it.isMissingNode && !it.isNull && bodyFrom(it).isNotBlank() }
                         ?: throw ErrorLoadingException("$mode content URL returned no body in the root or nested response")
-                    body = bodyFrom(contentPayload)
+                    bodyPayload = contentPayload
+                    body = bodyFrom(bodyPayload)
                 }
                 // Current WTR-LAB API returns plain text paragraphs; older encrypted payloads remain supported.
                 val decoded = if (body.startsWith("arr:") || body.startsWith("str:")) {
                     decryptContent(body, getEncryptionKey(doc))
                 } else {
                     body.split(Regex("\\r?\\n\\s*\\r?\\n")).map { it.trim() }.filter { it.isNotBlank() }
-                }.map { resolveGlossaryPlaceholders(it, inlinePayload) }
+                }.map { resolveGlossaryPlaceholders(it, bodyPayload) }
                 if (decoded.isEmpty()) throw ErrorLoadingException("$mode returned no readable chapter text")
                 paragraphs = decoded
                 usedMode = mode
