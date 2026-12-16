@@ -34,6 +34,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -484,7 +485,10 @@ object WtrLabProvider : MainAPI() {
 
     override suspend fun loadHtml(url: String): String? {
         val lastError = try {
-            return getChapterText(url)
+            return withTimeout(45_000L) { getChapterText(url) }
+        } catch (timeout: TimeoutCancellationException) {
+            Log.w("WtrLabProvider", "chapter_api_path_timed_out; attempting website fallback", timeout)
+            timeout
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {

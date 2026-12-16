@@ -661,15 +661,27 @@ object AliceSWProvider : MainAPI() {
         val websiteChapterId = Regex("[?&]website_chapter_id=([^&]+)")
             .find(url)?.groupValues?.get(1) ?: apiChapterId
         Log.i("AliceSWProvider", "chapter_request apiChapterId=$apiChapterId websiteChapterId=$websiteChapterId")
-        val response = try {
-            app.get(url, headers = authHeaders(), timeout = 30)
+        val authenticatedHeaders = authHeaders()
+        var response = try {
+            app.get(url, headers = authenticatedHeaders, timeout = 30)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
             throw ErrorLoadingException("Unable to reach AliceSW chapter API: ${e.message ?: "network error"}")
         }
+        if (response.code in setOf(401, 403) && authenticatedHeaders.containsKey("Authorization")) {
+            Log.w("AliceSWProvider", "authenticated_chapter_request_denied http=${response.code}; retrying public chapter endpoint")
+            response = try {
+                app.get(url, headers = requestHeaders, timeout = 30)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (retryError: Exception) {
+                Log.e("AliceSWProvider", "public_chapter_retry_failed type=${retryError::class.java.simpleName} message=${retryError.message}", retryError)
+                response
+            }
+        }
         val responseText = response.text
-        Log.i("AliceSWProvider", "chapter_api_response chapterId=$apiChapterId http=${response.code} chars=${responseText.length}")
+        Log.i("AliceSWProvider", "chapter_api_response chapterId=$apiChapterId http=${response.code} authenticated=${authenticatedHeaders.containsKey("Authorization")} chars=${responseText.length}")
         val root = runCatching { parseJson<JsonNode>(responseText) }.getOrNull()
         val errorCode = root?.string("code", "error_code").orEmpty()
         val serverMessage = root?.string("message", "error").orEmpty()
