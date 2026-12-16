@@ -106,11 +106,11 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
 
     val listState = rememberLazyGridState()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(snapAnimationSpec = null)
-    val paginationState by remember {
+    val shouldLoadMore = remember {
         derivedStateOf {
-            val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             val totalItems = listState.layoutInfo.totalItemsCount
-            lastVisibleIndex to totalItems
+            lastVisibleIndex >= totalItems - 5
         }
     }
 
@@ -159,20 +159,8 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
             searchAction = searchAction,
         )
 
-        LaunchedEffect(
-            paginationState.first,
-            paginationState.second,
-            state.filter.loading,
-            state.filter.error,
-            state.filter.endReached,
-            state.openQuery
-        ) {
-            val lastVisibleIndex = paginationState.first
-            val totalItems = paginationState.second
-            val nearEnd = totalItems > 0 && lastVisibleIndex >= totalItems - 5
-            if (!state.openQuery && nearEnd && state.filter.error == null &&
-                !state.filter.loading && !state.filter.endReached
-            ) {
+        LaunchedEffect(shouldLoadMore.value) {
+            if (shouldLoadMore.value && state.filter.error == null && !state.filter.loading) {
                 action(MainPageAction.Expand)
             }
         }

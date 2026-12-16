@@ -34,6 +34,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeout
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -535,19 +536,22 @@ object WtrLabProvider : MainAPI() {
 
     override suspend fun loadHtml(url: String): String? {
         val lastError = try {
-            return getChapterText(url)
+            return withTimeout(45_000L) { getChapterText(url) }
         } catch (cancelled: CancellationException) {
+            Log.w("WtrLabProvider", "chapter_api_path_cancelled_or_timed_out")
             throw cancelled
         } catch (e: Exception) {
+            Log.e("WtrLabProvider", "chapter_api_path_failed type=${e::class.java.simpleName} message=${e.message}", e)
             e
         }
         // Do not repeat the same AI request: after API mode fallback fails, use the website reader once.
-        val webHtml = WebViewResolver(scriptToFinish = """
+        Log.i("WtrLabProvider", "chapter_website_fallback_start")
+        val webHtml = withTimeout(45_000L) { WebViewResolver(scriptToFinish = """
             (function() {
                 var checkInterval = setInterval(function() {
-                    var element = document.querySelector(".chapter-body");
-                    var firstLine = element ? element.querySelector("[data-line], .wtr-line, p") : null;
-                    if (firstLine && firstLine.innerText.trim().length > 0) {
+                    var element = document.querySelector(".chapter-body, [data-chapter-id]");
+                    var firstLine = element ? element.querySelector(".wtr-line, [data-line], p") : null;
+                    if (firstLine && (firstLine.innerText || firstLine.textContent || "").trim().length > 0) {
                         clearInterval(checkInterval);
                         clearTimeout(failureTimeout);
                         NativeAndroid.onElementFound(element.innerHTML);
@@ -558,7 +562,8 @@ object WtrLabProvider : MainAPI() {
                     NativeAndroid.onElementError("WTR-LAB chapter body was not found after 30 seconds. The page may require verification or the reader layout may have changed.");
                 }, 30000);
             })();
-        """.trimIndent()).getHtml(url = url) ?: throw (lastError ?: ErrorLoadingException("Could not load WTR-LAB chapter"))
+        """.trimIndent()).getHtml(url = url) } ?: throw (lastError ?: ErrorLoadingException("Could not load WTR-LAB chapter"))
+        Log.i("WtrLabProvider", "chapter_website_fallback_success chars=${webHtml.length}")
         // Match LNReader's per-chapter status placement without guessing the website fallback mode.
         return formatWebsiteFallbackHtml(
             webHtml,
