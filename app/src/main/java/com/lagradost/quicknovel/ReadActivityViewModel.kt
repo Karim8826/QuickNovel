@@ -963,12 +963,17 @@ class ReadActivityViewModel : ViewModel() {
         }
 
         // load the data and precalculate everything needed
+        val providerName = (book as? QuickBook)?.data?.meta?.apiName ?: "EPUB"
+        Log.i("QuickNovelChapter", "chapter_start provider=$providerName index=$index reload=$reload")
         try {
             val data = safeApiCall {
-                book.getChapterData(index, reload)
+                book.getChapterData(index, reload).also {
+                    Log.i("QuickNovelChapter", "chapter_fetch_success provider=$providerName index=$index chars=${it.length}")
+                }
             }.map { text ->
                 val settings = context?.let { AppSettings(it) }
                 val rawText = preParseHtml(text, settings?.reader?.authorNotes?.get() ?: false)
+                Log.i("QuickNovelChapter", "chapter_parse_start provider=$providerName index=$index rawChars=${rawText.length}")
                 // val renderedBuilder = SpannableStringBuilder()
                 // val lengths : IntArray
                 // val nodes : Array<Node>
@@ -994,30 +999,38 @@ class ReadActivityViewModel : ViewModel() {
                             )
                     }
 
-                    // translation may strip stuff, idk how to solve that in a clean way atm
-                    translate(
-                        rendered,
-                        spans
-                    ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
-                        val progressText =
-                            "${context?.getString(R.string.translating)} ${
-                                book.getChapterTitle(
-                                    progressChapter
-                                )
-                            } ($progressInnerIndex/$progressInnerTotal)"
-                        if (postLoading) {
-                            _loadingStatus.postValue(Resource.Loading(progressText))
-                        } else {
-                            chapterMutex.withLock {
-                                chapterData[index] =
-                                    Resource.Loading(progressText)
-                                if (notify) notifyChapterUpdate(index)
+                    // WTR-LAB already serves its selected Web/Web+/AI translation.
+                    // Running QuickNovel's own translator here would translate it twice
+                    // and can leave an otherwise successful provider request stuck.
+                    if (providerName.equals("WTR-LAB", ignoreCase = true)) {
+                        Log.i("QuickNovelChapter", "native_translation_skipped provider=WTR-LAB index=$index")
+                    } else {
+                        Log.i("QuickNovelChapter", "native_translation_start provider=$providerName index=$index enabledAI=$aiTranslationEnabled agent=$currentAgent")
+                        translate(
+                            rendered,
+                            spans
+                        ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
+                            val progressText =
+                                "${context?.getString(R.string.translating)} ${
+                                    book.getChapterTitle(
+                                        progressChapter
+                                    )
+                                } ($progressInnerIndex/$progressInnerTotal)"
+                            if (postLoading) {
+                                _loadingStatus.postValue(Resource.Loading(progressText))
+                            } else {
+                                chapterMutex.withLock {
+                                    chapterData[index] =
+                                        Resource.Loading(progressText)
+                                    if (notify) notifyChapterUpdate(index)
+                                }
                             }
+                        }.let { (mlRender, mlSpans) ->
+                            rendered = mlRender
+                            spans = mlSpans
                         }
-                    }.let { (mlRender, mlSpans) ->
-                        rendered = mlRender
-                        spans = mlSpans
                     }
+                    Log.i("QuickNovelChapter", "chapter_parse_success provider=$providerName index=$index spans=${spans.size}")
                 }
 
                 LiveChapterData(
@@ -1037,6 +1050,7 @@ class ReadActivityViewModel : ViewModel() {
             }
         } catch (t: Throwable) {
             // Tasks.await may throw
+            Log.e("QuickNovelChapter", "chapter_failed provider=$providerName index=$index type=${t::class.java.simpleName} message=${t.message}", t)
             chapterMutex.withLock {
                 chapterData[index] = throwableToResource(t)
             }
