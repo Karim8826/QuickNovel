@@ -549,7 +549,6 @@ object AliceSWProvider : MainAPI() {
         val blocks = leafBlocks
             .map { it.text().trim() to it }
             .filter { (text, _) -> text.isNotBlank() }
-            .distinctBy { it.first }
         val chapterText = blocks.joinToString("\n") { it.first }
             .ifBlank { root.text().trim() }
 

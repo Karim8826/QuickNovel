@@ -341,24 +341,28 @@ class WebViewResolver(
                                  })();
                             """.trimIndent(), null)
                             }
-                            view?.evaluateJavascript(scriptToFinish ?: """
+                            // Always run the shared Cloudflare helper, even when a provider
+                            // supplies its own content-extraction script. Previously the custom
+                            // script replaced this helper, so protected reader pages never got
+                            // the automatic challenge handling.
+                            view?.evaluateJavascript("""
                                     (function() {
                                         if (window.wasClicked) return;
                                         function tryClick() {
-                                            var isCloudflarePage = document.querySelector('#challenge-form') || 
+                                            var isCloudflarePage = document.querySelector('#challenge-form') ||
                                                                    document.querySelector('#challenge-running') ||
                                                                    document.querySelector('#cf-challenge-running');
-                                            if (!isCloudflarePage) return; 
-                                            var cfToken = document.querySelector('[name="cf-turnstile-response"]')?.value 
+                                            if (!isCloudflarePage) return;
+                                            var cfToken = document.querySelector('[name="cf-turnstile-response"]')?.value
                                                           || document.querySelector('#cf-chl-widget-multi-token')?.value;
-                                            var submitButton = document.querySelector('#challenge-form button[type="submit"], .antibot-btn-success') 
+                                            var submitButton = document.querySelector('#challenge-form button[type="submit"], .antibot-btn-success')
                                                                || document.querySelector('#challenge-form input[type="submit"]');
                                             if (cfToken && submitButton) {
                                                 window.wasClicked = true;
                                                 submitButton.click();
                                             } else {
                                                 if (!window.retryCount) window.retryCount = 0;
-                                                if (window.retryCount < 15) { 
+                                                if (window.retryCount < 15) {
                                                     window.retryCount++;
                                                     setTimeout(tryClick, 1000);
                                                 }
@@ -367,6 +371,9 @@ class WebViewResolver(
                                         tryClick();
                                     })();
                                 """.trimIndent(), null)
+                            scriptToFinish?.let { extractionScript ->
+                                view?.evaluateJavascript(extractionScript, null)
+                            }
                         }
                     }
                     webView.loadUrl(url, headers.toMap())
