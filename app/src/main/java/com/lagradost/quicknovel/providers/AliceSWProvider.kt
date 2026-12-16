@@ -507,6 +507,31 @@ object AliceSWProvider : MainAPI() {
             ?: throw ErrorLoadingException("AliceSW returned no content for chapter $chapterNo")
     }
 
+    /**
+     * The legacy API host can deny chapter-body requests while the current public
+     * reader page remains available. Use the public reader page as a fallback only
+     * after an API access-denied response; the API remains the preferred path.
+     */
+    private suspend fun loadWebsiteChapter(chapterId: String): String {
+        val websiteUrl = "https://www.alicesw.com/read/$chapterId"
+        val headers = requestHeaders.toMutableMap().apply {
+            put("Accept", "text/html,application/xhtml+xml")
+            put("Referer", "https://www.alicesw.com/")
+        }
+        val page = app.get(websiteUrl, headers = headers, timeout = 30)
+        if (!page.isSuccessful) {
+            throw ErrorLoadingException("AliceSW website reader returned HTTP ${page.code}.")
+        }
+        val document = page.document
+        val contentRoot = document.selectFirst("main") ?: document.body()
+        val paragraphs = contentRoot.select("p")
+            .filter { it.text().isNotBlank() && it.text().length > 20 }
+        if (paragraphs.isEmpty()) {
+            throw ErrorLoadingException("AliceSW website reader loaded, but its chapter text could not be located.")
+        }
+        return paragraphs.joinToString("\\n") { "<p>${it.html()}</p>" }
+    }
+
     override suspend fun loadHtml(url: String): String {
         val response = try {
             app.get(url, headers = authHeaders(), timeout = 30)
@@ -526,22 +551,32 @@ object AliceSWProvider : MainAPI() {
         if (loginRequired) {
             return "<p>🔒 AliceSW requires an account to read this chapter. Sign in on AliceSW first. Guest access is limited to the first three chapters per book.</p>"
         }
-        if (!response.isSuccessful) {
-            val detail = serverMessage.ifBlank { responseText.replace(Regex("<[^>]*>"), " ").trim().take(180) }
-            val hint = if (response.code == 403) " The server may be denying this request or presenting an anti-bot challenge." else ""
-            throw ErrorLoadingException("AliceSW chapter API returned HTTP ${response.code}.${hint}${if (detail.isBlank()) "" else " $detail"}")
-        }
-        if (root == null) {
-            throw ErrorLoadingException("AliceSW chapter API returned non-JSON content (HTTP ${response.code}).")
-        }
-        val data = root.get("data")?.takeUnless { it.isNull } ?: root
-        if (data.get("can_read")?.asBoolean() == false) {
+        val data = root?.get("data")?.takeUnless { it.isNull } ?: root
+        if (data?.get("can_read")?.asBoolean() == false) {
             val paid = data.field("unlock_price", "price")?.takeIf { it.isNumber }?.asDouble()?.let { it > 0 } == true
             return if (paid) {
                 "<p>🔒 This AliceSW chapter is locked or paid. Unlock it on AliceSW before reading it here.</p>"
             } else {
                 "<p>🔒 AliceSW requires an account to read this chapter. Guest access is limited to the first three chapters per book.</p>"
             }
+        }
+        if (!response.isSuccessful) {
+            if (response.code == 403) {
+                val chapterId = url.substringAfterLast('/').takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
+                    ?: throw ErrorLoadingException("AliceSW denied the chapter API request (HTTP 403) and the chapter ID was invalid.")
+                return try {
+                    loadWebsiteChapter(chapterId)
+                } catch (fallbackError: Exception) {
+                    throw ErrorLoadingException(
+                        "AliceSW chapter API returned HTTP 403 and website fallback failed: ${fallbackError.message ?: "unknown error"}"
+                    )
+                }
+            }
+            val detail = serverMessage.ifBlank { responseText.replace(Regex("<[^>]*>"), " ").trim().take(180) }
+            throw ErrorLoadingException("AliceSW chapter API returned HTTP ${response.code}${if (detail.isBlank()) "" else ": $detail"}")
+        }
+        if (root == null || data == null) {
+            throw ErrorLoadingException("AliceSW chapter API returned non-JSON content (HTTP ${response.code}).")
         }
         return data.string("content")
             ?: throw ErrorLoadingException("AliceSW returned no chapter content.")
