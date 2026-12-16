@@ -177,7 +177,14 @@ class WtrLabLoginActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     val pageUri = url?.let { runCatching { Uri.parse(it) }.getOrNull() }
-                    if (isWtrLabHost(pageUri?.host)) addressBar.setText(url)
+                    if (isWtrLabHost(pageUri?.host)) {
+                        // Never leave a one-time authentication token visible in the URL field.
+                        val isMagicVerification = pageUri?.path.orEmpty()
+                            .startsWith("/api/auth/magic-link/verify")
+                        addressBar.setText(
+                            if (isMagicVerification) "https://wtr-lab.com/en" else url
+                        )
+                    }
                     if (isWtrLabHost(pageUri?.host)) {
                         // WTR-LAB's email verification page finishes its three-second
                         // countdown in page JavaScript. Read cookies after that completes.
@@ -302,6 +309,7 @@ class WtrLabLoginActivity : AppCompatActivity() {
                 clearOnlyWtrLabWebViewCookies()
                 accountStatus.text = "Not signed in"
                 signOutButton.isEnabled = false
+                signOutButton.visibility = View.GONE
                 webView.clearHistory()
                 webView.loadUrl("https://wtr-lab.com/en")
             }
