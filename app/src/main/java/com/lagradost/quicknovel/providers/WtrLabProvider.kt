@@ -34,8 +34,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import java.net.URLEncoder
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -124,15 +126,19 @@ object WtrLabProvider : MainAPI() {
     )
 
 
-    private fun imageUrlFromElement(element: org.jsoup.nodes.Element?): String? {
+    internal fun imageUrlFromElement(element: org.jsoup.nodes.Element?): String? {
         if (element == null) return null
-        val candidate = listOf("src", "data-src", "data-lazy-src", "data-original", "data-image")
-            .firstNotNullOfOrNull { key -> element.attr(key).takeIf { it.isNotBlank() } }
-            ?: element.attr("srcset").substringBefore(',').trim().substringBefore(' ')
-                .takeIf { it.isNotBlank() }
+        fun usable(value: String): String? = value.trim().takeIf {
+            it.isNotBlank() && !it.startsWith("data:", ignoreCase = true) &&
+                !it.contains("placeholder", ignoreCase = true)
+        }
+        val candidate = listOf("data-src", "data-lazy-src", "data-original", "data-image", "src")
+            .firstNotNullOfOrNull { key -> usable(element.attr(key)) }
+            ?: element.attr("srcset").split(',')
+                .firstNotNullOfOrNull { item -> usable(item.trim().substringBefore(' ')) }
             ?: Regex("""url\(['"]?(.*?)['"]?\)""")
-                .find(element.attr("style"))?.groupValues?.getOrNull(1)
-        return candidate?.takeIf { it.isNotBlank() }?.let { fixUrlNull(it) }
+                .find(element.attr("style"))?.groupValues?.getOrNull(1)?.let(::usable)
+        return candidate?.let { fixUrlNull(it) }
     }
 
     private fun imageUrlFromJson(node: JsonNode): String? {
@@ -186,27 +192,56 @@ object WtrLabProvider : MainAPI() {
         return HeadMainPageResponse(url, returnValue)
     }
 
+    internal fun searchPageUrl(query: String, page: Int): String {
+        val encodedQuery = URLEncoder.encode(query, "UTF-8")
+        return "$mainUrl/en/novel-finder?q=$encodedQuery&page=$page"
+    }
+
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$mainUrl/en/novel-finder?text=${query.replace(" ", "+")}"
-        val doc = app.get(url).document
-        val cards = doc.select(".series-list>div").ifEmpty {
-            doc.select("a[href*='/novel/']").mapNotNull { it.parent() }.distinct()
-        }
-        return cards.mapNotNull { select ->
-            val titleHolder = select.selectFirst("a[href*='/novel/']") ?: select.selectFirst("a")
-                ?: return@mapNotNull null
-            val href = titleHolder.attr("href")
-            val name = titleHolder.attr("title").ifBlank {
-                titleHolder.selectFirst("img")?.attr("alt").orEmpty().ifBlank { titleHolder.text().trim() }
+        val normalizedQuery = query.trim()
+        if (normalizedQuery.isBlank()) return emptyList()
+
+        // Novel Finder is server-paginated (10 cards per page). Fetch a bounded
+        // number of pages while preserving the query; the old parser only read
+        // page one and used the obsolete "text" parameter.
+        val results = mutableListOf<SearchResponse>()
+        val seenNovelIds = mutableSetOf<String>()
+        for (page in 1..10) {
+            val doc = app.get(searchPageUrl(normalizedQuery, page), timeout = 20).document
+            val cards = doc.select("div[class*='group/card']").ifEmpty {
+                doc.select(".series-list>div").ifEmpty {
+                    doc.select("a[href*='/novel/']").mapNotNull { it.parent() }.distinct()
+                }
             }
-            if (name.isBlank() || href.isBlank()) return@mapNotNull null
-            newSearchResponse(name, href) {
-                posterUrl = imageUrlFromElement(titleHolder.selectFirst("img"))
-                    ?: imageUrlFromElement(select.selectFirst("img"))
-                    ?: imageUrlFromElement(titleHolder)
-                    ?: imageUrlFromElement(select)
+            var addedOnPage = 0
+            cards.forEach { card ->
+                val titleHolder = card.selectFirst("a[href*='/novel/']")
+                    ?: card.selectFirst("a")
+                    ?: return@forEach
+                val href = titleHolder.attr("href")
+                val name = titleHolder.attr("title").ifBlank {
+                    card.selectFirst("img")?.attr("alt").orEmpty()
+                        .ifBlank { titleHolder.text().trim() }
+                }
+                if (name.isBlank() || href.isBlank()) return@forEach
+
+                val novelId = Regex("/novel/(\\d+)").find(href)?.groupValues?.getOrNull(1)
+                    ?: href.substringBefore('?')
+                if (!seenNovelIds.add(novelId)) return@forEach
+
+                results += newSearchResponse(name, href) {
+                    posterUrl = imageUrlFromElement(card.selectFirst("img"))
+                        ?: imageUrlFromElement(titleHolder.selectFirst("img"))
+                        ?: imageUrlFromElement(titleHolder)
+                        ?: imageUrlFromElement(card)
+                }
+                addedOnPage++
             }
+            Log.i("WtrLabProvider", "search_page page=$page cards=${cards.size} added=$addedOnPage")
+            if (addedOnPage == 0) break
+            if (page < 10) delay(400L)
         }
+        return results
     }
 
 
