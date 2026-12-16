@@ -378,13 +378,16 @@ class WebViewResolver(
                 }
             }
 
-            // Wait for the WebView to finish (max 60 seconds)
-            val result = withTimeoutOrNull(60.seconds) {
-                deferredResponse.await()
+            // Wait for the WebView to finish (max 60 seconds). Always release the
+            // shared WebView, including when a JavaScript extraction callback fails.
+            val result = try {
+                withTimeoutOrNull(60.seconds) {
+                    deferredResponse.await()
+                }
+            } finally {
+                stabilityJob?.cancel()
+                putWebViewToRest()
             }
-
-            stabilityJob?.cancel()
-            putWebViewToRest()
 
             result ?: (fixedRequest to extraRequestList)
         }
