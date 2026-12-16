@@ -548,12 +548,13 @@ object WtrLabProvider : MainAPI() {
             e
         }
         // Do not repeat the same AI request: after API mode fallback fails, use the website reader once.
-        val webHtml = WebViewResolver(scriptToFinish = """
+        Log.i("WtrLabProvider", "chapter_website_fallback_start")
+        val webHtml = withTimeout(40_000L) { WebViewResolver(scriptToFinish = """
             (function() {
                 var checkInterval = setInterval(function() {
-                    var element = document.querySelector(".chapter-body");
-                    var firstLine = element ? element.querySelector("[data-line], .wtr-line, p") : null;
-                    if (firstLine && firstLine.innerText.trim().length > 0) {
+                    var element = document.querySelector(".chapter-body, [data-chapter-id]");
+                    var firstLine = element ? element.querySelector(".wtr-line, [data-line], p") : null;
+                    if (firstLine && (firstLine.innerText || firstLine.textContent || "").trim().length > 0) {
                         clearInterval(checkInterval);
                         clearTimeout(failureTimeout);
                         NativeAndroid.onElementFound(element.innerHTML);
@@ -564,7 +565,8 @@ object WtrLabProvider : MainAPI() {
                     NativeAndroid.onElementError("WTR-LAB chapter body was not found after 30 seconds. The page may require verification or the reader layout may have changed.");
                 }, 30000);
             })();
-        """.trimIndent()).getHtml(url = url) ?: throw (lastError ?: ErrorLoadingException("Could not load WTR-LAB chapter"))
+        """.trimIndent()).getHtml(url = url) } ?: throw (lastError ?: ErrorLoadingException("Could not load WTR-LAB chapter"))
+        Log.i("WtrLabProvider", "chapter_website_fallback_success chars=${webHtml.length}")
         // Match LNReader's per-chapter status placement without guessing the website fallback mode.
         return formatWebsiteFallbackHtml(
             webHtml,
