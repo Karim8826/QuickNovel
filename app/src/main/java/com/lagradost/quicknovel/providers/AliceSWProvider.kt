@@ -700,6 +700,31 @@ object AliceSWProvider : MainAPI() {
         if (paid) {
             return "<p>🔒 This AliceSW chapter is locked or paid. Unlock it on AliceSW before reading it here.</p>"
         }
+        // A newly stored JWT can be accepted by the book endpoint but rejected by
+        // the legacy chapter endpoint with an empty payload. Retry public chapters
+        // without Authorization before falling back to the website reader.
+        if (response.isSuccessful && authenticatedHeaders.containsKey("Authorization") &&
+            data?.string("content").isNullOrBlank()
+        ) {
+            Log.w("AliceSWProvider", "authenticated_chapter_response_empty; retrying without Authorization")
+            val publicRetry = try {
+                app.get(url, headers = requestHeaders, timeout = 30)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (retryError: Exception) {
+                Log.e("AliceSWProvider", "empty_chapter_public_retry_failed type=${retryError::class.java.simpleName}", retryError)
+                null
+            }
+            if (publicRetry != null && publicRetry.isSuccessful) {
+                val publicRoot = runCatching { parseJson<JsonNode>(publicRetry.text) }.getOrNull()
+                val publicData = publicRoot?.get("data")?.takeUnless { it.isNull } ?: publicRoot
+                val publicContent = publicData?.string("content")?.takeIf { it.isNotBlank() }
+                if (publicContent != null) {
+                    Log.i("AliceSWProvider", "public_chapter_retry_success chapterId=$apiChapterId chars=${publicContent.length}")
+                    return publicContent
+                }
+            }
+        }
         if (!response.isSuccessful && response.code in setOf(401, 403)) {
             val chapterId = websiteChapterId.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
                 ?: throw ErrorLoadingException("AliceSW denied the chapter API request (HTTP ${response.code}) and the website chapter ID was invalid.")
