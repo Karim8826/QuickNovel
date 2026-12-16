@@ -351,7 +351,7 @@ object WtrLabProvider : MainAPI() {
 
     internal fun resolveGlossaryPlaceholders(text: String, payload: JsonNode): String {
         val terms = payload.path("glossary_data").path("terms")
-        if (!terms.isArray || terms.isEmpty) return text
+        if (!terms.isArray || terms.size() == 0) return text
         val replacements = terms.mapIndexedNotNull { index, term ->
             val raw = term.get(0) ?: return@mapIndexedNotNull null
             val value = if (raw.isArray) raw.get(0) else raw

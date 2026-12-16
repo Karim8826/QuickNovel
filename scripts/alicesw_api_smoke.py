@@ -105,19 +105,34 @@ async def check_public_reader_fallback(chapter_id):
             try:
                 await page.wait_for_function(
                     """() => {
-                      const selectors = [
+                      const semanticSelectors = [
                         "[class*=chapter-content]", "[class*=chapter-body]",
                         "[class*=reader-content]", "[class*=read-content]",
-                        "[class*=chapter-text]", "article", "main"
+                        "[class*=chapter-text]"
                       ];
-                      let nodes = [];
-                      for (const selector of selectors) {
-                        nodes.push(...document.querySelectorAll(selector));
+                      const candidates = [];
+                      for (const selector of semanticSelectors) {
+                        for (const element of document.querySelectorAll(selector)) {
+                          if ((element.innerText || "").trim().length >= 20 && !candidates.includes(element)) {
+                            candidates.push(element);
+                          }
+                        }
                       }
-                      const usable = nodes.some(node =>
-                        (node.innerText || "").trim().length >= 200
+                      candidates.sort((a, b) =>
+                        (b.innerText || "").trim().length - (a.innerText || "").trim().length
                       );
-                      return usable;
+                      const root = candidates[0] || document.querySelector("article") ||
+                                   document.querySelector("main") || document.body;
+                      const matching = Array.from(root.querySelectorAll(
+                        "p, [data-line], .wtr-line, [class*=paragraph], [class*=line]"
+                      ));
+                      const leaves = matching.filter(node =>
+                        (node.innerText || "").trim().length > 0 &&
+                        !matching.some(other => other !== node && node.contains(other))
+                      );
+                      const blocks = leaves.map(node => (node.innerText || "").trim()).filter(Boolean);
+                      const text = (blocks.length ? blocks.join("\\n") : (root.innerText || "")).trim();
+                      return text.length >= 200;
                     }""",
                     timeout=45_000,
                 )
