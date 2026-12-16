@@ -696,7 +696,15 @@ object WtrLabProvider : MainAPI() {
                 }
                 // Current WTR-LAB API returns plain text paragraphs; older encrypted payloads remain supported.
                 val decoded = if (body.startsWith("arr:") || body.startsWith("str:")) {
-                    decryptContent(body, getEncryptionKey(doc))
+                    // Most current chapters use the stable site key. Avoid fetching
+                    // every Next.js bundle (which can trigger Cloudflare WebView
+                    // resolution and leave Stream Read apparently stuck). If WTR-LAB
+                    // rotates the key, retain a short, bounded dynamic extraction fallback.
+                    runCatching { decryptContent(body, WtrLabEncryptionKey.DEFAULT_KEY) }
+                        .recoverCatching {
+                            Log.w("WtrLabProvider", "default_chapter_key_rejected; trying current website bundle")
+                            decryptContent(body, withTimeout(12_000L) { getEncryptionKey(doc) })
+                        }.getOrThrow()
                 } else {
                     body.split(Regex("\\r?\\n\\s*\\r?\\n")).map { it.trim() }.filter { it.isNotBlank() }
                 }.map { resolveGlossaryPlaceholders(it, bodyPayload) }

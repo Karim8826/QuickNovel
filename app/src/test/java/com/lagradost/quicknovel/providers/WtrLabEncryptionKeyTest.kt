@@ -6,6 +6,11 @@ import org.junit.Test
 
 class WtrLabEncryptionKeyTest {
     @Test
+    fun exposesTheCurrentSiteKeyAsTheFastPath() {
+        assertEquals("IJAFUUxjM25hyzL2AZrn0wl7cESED6Ru", WtrLabEncryptionKey.DEFAULT_KEY)
+    }
+
+    @Test
     fun extractsThe32CharacterKeyFromTheWebsiteBundle() {
         val key = "12345678901234567890123456789012"
         val script = """(()=>{const k=TextEncoder().encode("$key");return k;})()"""
