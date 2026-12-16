@@ -471,10 +471,14 @@ object WtrLabProvider : MainAPI() {
                     var firstLine = element ? element.querySelector("div[data-line]") : null;
                     if (firstLine && firstLine.innerText.trim().length > 0) {
                         clearInterval(checkInterval);
+                        clearTimeout(failureTimeout);
                         NativeAndroid.onElementFound(element.innerHTML);
                     }
-                }, 1000);
-                setTimeout(function() { clearInterval(checkInterval); }, 30000);
+                }, 500);
+                var failureTimeout = setTimeout(function() {
+                    clearInterval(checkInterval);
+                    NativeAndroid.onElementError("WTR-LAB chapter body was not found after 30 seconds. The page may require verification or the reader layout may have changed.");
+                }, 30000);
             })();
         """.trimIndent()).getHtml(url = url) ?: throw (lastError ?: ErrorLoadingException("Could not load WTR-LAB chapter"))
         // Match LNReader's per-chapter status placement without guessing the website fallback mode.
