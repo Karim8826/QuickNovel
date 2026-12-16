@@ -340,6 +340,29 @@ object WtrLabProvider : MainAPI() {
     private const val KEY_NOTICE = "show_translation_notice"
     private const val KEY_SIGNED_IN = "last_signed_in_label"
 
+    internal fun bodyFrom(node: JsonNode): String {
+        val bodyNode = node.path("body")
+        return when {
+            bodyNode.isArray -> bodyNode.map { it.asText() }.filter { it.isNotBlank() }.joinToString("\n\n")
+            bodyNode.isTextual -> bodyNode.asText()
+            else -> ""
+        }
+    }
+
+    internal fun resolveGlossaryPlaceholders(text: String, payload: JsonNode): String {
+        val terms = payload.path("glossary_data").path("terms")
+        if (!terms.isArray || terms.isEmpty) return text
+        val replacements = terms.mapIndexedNotNull { index, term ->
+            val raw = term.get(0) ?: return@mapIndexedNotNull null
+            val value = if (raw.isArray) raw.get(0) else raw
+            if (value == null || !value.isTextual || value.asText().isBlank()) null
+            else index to value.asText()
+        }.toMap()
+        return Regex("※(\\d+)[⛬〓]").replace(text) { match ->
+            replacements[match.groupValues[1].toIntOrNull()] ?: match.value
+        }
+    }
+
     fun getTranslationMode(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_MODE, "ai")?.takeIf { it in setOf("ai", "webplus", "web") } ?: "ai"
@@ -471,8 +494,8 @@ object WtrLabProvider : MainAPI() {
         val webHtml = WebViewResolver(scriptToFinish = """
             (function() {
                 var checkInterval = setInterval(function() {
-                    var element = document.querySelector("div.chapter-body");
-                    var firstLine = element ? element.querySelector("div[data-line]") : null;
+                    var element = document.querySelector(".chapter-body");
+                    var firstLine = element ? element.querySelector("[data-line], .wtr-line, p") : null;
                     if (firstLine && firstLine.innerText.trim().length > 0) {
                         clearInterval(checkInterval);
                         clearTimeout(failureTimeout);
@@ -571,16 +594,13 @@ object WtrLabProvider : MainAPI() {
                 if (responseJson.has("success") && !responseJson.path("success").asBoolean()) {
                     throw ErrorLoadingException(responseJson.path("message").asText("$mode request was not successful"))
                 }
-                val inlinePayload = responseJson.path("data").path("data").takeUnless { it.isMissingNode || it.isNull }
-                    ?: responseJson.path("data")
-                fun bodyFrom(node: JsonNode): String {
-                    val bodyNode = node.path("body")
-                    return when {
-                        bodyNode.isArray -> bodyNode.map { it.asText() }.filter { it.isNotBlank() }.joinToString("\n\n")
-                        bodyNode.isTextual -> bodyNode.asText()
-                        else -> ""
-                    }
-                }
+                val inlineCandidates = listOf(
+                    responseJson.path("data").path("data"),
+                    responseJson.path("data"),
+                    responseJson
+                )
+                val inlinePayload = inlineCandidates.firstOrNull { !it.isMissingNode && !it.isNull && bodyFrom(it).isNotBlank() }
+                    ?: responseJson.path("data").path("data")
                 var body = bodyFrom(inlinePayload)
                 if (body.isBlank()) {
                     val contentUrl = responseJson.path("content_url").takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
@@ -603,17 +623,21 @@ object WtrLabProvider : MainAPI() {
                     if (contentJson.hasNonNull("error") || (contentJson.has("success") && !contentJson.path("success").asBoolean())) {
                         throw ErrorLoadingException(contentJson.path("message").asText(contentJson.path("error").asText("content request failed")))
                     }
-                    val outerData = contentJson.path("data")
-                    val nestedPayload = outerData.path("data").takeUnless { it.isMissingNode || it.isNull } ?: outerData
-                    body = bodyFrom(nestedPayload)
-                    if (body.isBlank()) throw ErrorLoadingException("$mode content URL returned an empty payload")
+                    val contentCandidates = listOf(
+                        contentJson.path("data").path("data"),
+                        contentJson.path("data"),
+                        contentJson
+                    )
+                    val contentPayload = contentCandidates.firstOrNull { !it.isMissingNode && !it.isNull && bodyFrom(it).isNotBlank() }
+                        ?: throw ErrorLoadingException("$mode content URL returned no body in the root or nested response")
+                    body = bodyFrom(contentPayload)
                 }
                 // Current WTR-LAB API returns plain text paragraphs; older encrypted payloads remain supported.
                 val decoded = if (body.startsWith("arr:") || body.startsWith("str:")) {
                     decryptContent(body, getEncryptionKey(doc))
                 } else {
                     body.split(Regex("\\r?\\n\\s*\\r?\\n")).map { it.trim() }.filter { it.isNotBlank() }
-                }
+                }.map { resolveGlossaryPlaceholders(it, inlinePayload) }
                 if (decoded.isEmpty()) throw ErrorLoadingException("$mode returned no readable chapter text")
                 paragraphs = decoded
                 usedMode = mode
@@ -647,6 +671,8 @@ object WtrLabProvider : MainAPI() {
                 val response = app.get(scriptUrl.toString(), timeout = 30)
                 if (!response.isSuccessful) continue
                 WtrLabEncryptionKey.extract(response.text)?.let { return it }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 // A failed bundle request should not prevent checking the remaining page scripts.
             }
