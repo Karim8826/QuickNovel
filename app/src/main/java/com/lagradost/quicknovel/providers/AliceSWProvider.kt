@@ -17,6 +17,8 @@ import com.lagradost.quicknovel.util.AppUtils.parseJson
 import com.lagradost.quicknovel.util.translation.GoogleTranslateOnline
 import com.lagradost.quicknovel.util.translation.TranslationManager
 import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
+import com.lagradost.quicknovel.network.WebViewResolver
+import org.jsoup.Jsoup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -515,34 +517,119 @@ object AliceSWProvider : MainAPI() {
      * reader page remains available. Use the public reader page as a fallback only
      * after an API access-denied response; the API remains the preferred path.
      */
+    /**
+     * Parse reader HTML after the page has been rendered. The current AliceSW
+     * reader is a client-rendered Next.js page; a plain HTTP GET often returns
+     * only the app shell, so extraction must happen in the shared WebView.
+     */
+    internal fun extractWebsiteChapterContent(html: String): String {
+        val document = Jsoup.parse(html)
+        val semanticSelectors = listOf(
+            "[class*=chapter-content]",
+            "[class*=chapter-body]",
+            "[class*=reader-content]",
+            "[class*=read-content]",
+            "[class*=chapter-text]"
+        )
+        val semanticRoot = semanticSelectors
+            .flatMap { selector -> document.select(selector).toList() }
+            .distinct()
+            .filter { it.text().length >= 20 }
+            .maxByOrNull { it.text().length }
+        val root = semanticRoot
+            ?: document.selectFirst("article")
+            ?: document.selectFirst("main")
+            ?: document.body()
+
+        val matching = root.select("p, [data-line], .wtr-line, [class*=paragraph], [class*=line]")
+        val leafBlocks = matching.filter { candidate ->
+            candidate.text().isNotBlank() &&
+                matching.none { other -> other !== candidate && candidate.contains(other) }
+        }
+        val blocks = leafBlocks
+            .map { it.text().trim() to it }
+            .filter { (text, _) -> text.isNotBlank() }
+            .distinctBy { it.first }
+        val chapterText = blocks.joinToString("\n") { it.first }
+            .ifBlank { root.text().trim() }
+
+        if (chapterText.length < 20) {
+            throw ErrorLoadingException(
+                "AliceSW reader rendered, but no chapter text was found (extracted ${chapterText.length} characters)."
+            )
+        }
+
+        if (blocks.isNotEmpty()) {
+            return blocks.joinToString("\n") { (_, element) ->
+                if (element.tagName() == "p") element.outerHtml() else "<p>${element.html()}</p>"
+            }
+        }
+        return chapterText.lines().filter { it.isNotBlank() }.joinToString("\n") { line ->
+            "<p>${line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")}</p>"
+        }
+    }
+
     private suspend fun loadWebsiteChapter(chapterId: String): String {
         val websiteUrl = "https://www.alicesw.com/read/$chapterId"
         Log.i("AliceSWProvider", "website_fallback_start chapterId=$chapterId")
-        val headers = requestHeaders.toMutableMap().apply {
-            put("Accept", "text/html,application/xhtml+xml")
-            put("Referer", "https://www.alicesw.com/")
-        }
-        val page = app.get(websiteUrl, headers = headers, timeout = 30)
-        if (!page.isSuccessful) {
-            throw ErrorLoadingException("AliceSW website reader returned HTTP ${page.code}.")
-        }
-        val document = page.document
-        val contentRoot = document.selectFirst("main") ?: document.body()
-        val paragraphs = contentRoot.select("p")
-            .filter {
-                it.text().isNotBlank() &&
-                    it.text().length > 20 &&
-                    it.parents().none { parent ->
-                        parent.tagName() in setOf("nav", "header", "footer") ||
-                            parent.className().contains("recommend", ignoreCase = true)
+        val script = """
+            (function() {
+                var attempts = 0;
+                var previousText = "";
+                var stableCount = 0;
+                var finished = false;
+                var timer = setInterval(function() {
+                    if (finished) return;
+                    attempts++;
+                    var selectors = [
+                        "[class*=chapter-content]",
+                        "[class*=chapter-body]",
+                        "[class*=reader-content]",
+                        "[class*=read-content]",
+                        "[class*=chapter-text]",
+                        "article",
+                        "main"
+                    ];
+                    var candidates = [];
+                    selectors.forEach(function(selector) {
+                        document.querySelectorAll(selector).forEach(function(element) {
+                            var text = (element.innerText || "").trim();
+                            if (text.length >= 20 && !candidates.includes(element)) candidates.push(element);
+                        });
+                    });
+                    candidates.sort(function(a, b) {
+                        return (a.innerText || "").trim().length - (b.innerText || "").trim().length;
+                    });
+                    var target = candidates[0] || document.body;
+                    var text = (target && target.innerText || "").trim();
+                    if (text.length >= 100 && text === previousText) {
+                        stableCount++;
+                    } else {
+                        stableCount = 0;
                     }
-            }
-        if (paragraphs.isEmpty()) {
-            Log.e("AliceSWProvider", "website_fallback_empty chapterId=$chapterId title=${document.title()} htmlChars=${page.text.length}")
-            throw ErrorLoadingException("AliceSW website reader loaded, but its chapter text could not be located (HTML ${page.text.length} chars, title: ${document.title()}).")
-        }
-        Log.i("AliceSWProvider", "website_fallback_success chapterId=$chapterId paragraphs=${paragraphs.size}")
-        return paragraphs.joinToString("\n") { "<p>${it.html()}</p>" }
+                    previousText = text;
+                    if (text.length >= 100 && stableCount >= 2) {
+                        finished = true;
+                        clearInterval(timer);
+                        NativeAndroid.onElementFound(target.innerHTML);
+                    } else if (attempts >= 60) {
+                        finished = true;
+                        clearInterval(timer);
+                        var title = document.title || "";
+                        NativeAndroid.onElementError(
+                            "AliceSW reader did not expose stable chapter content within 30 seconds (title: " + title + ")."
+                        );
+                    }
+                }, 500);
+            })();
+        """.trimIndent()
+        val renderedHtml = WebViewResolver(scriptToFinish = script).getHtml(
+            url = websiteUrl,
+            referer = "https://www.alicesw.com/"
+        ) ?: throw ErrorLoadingException("AliceSW website reader did not return rendered HTML.")
+        val content = extractWebsiteChapterContent(renderedHtml)
+        Log.i("AliceSWProvider", "website_fallback_success chapterId=$chapterId chars=${content.length}")
+        return content
     }
 
     override suspend fun loadHtml(url: String): String {
@@ -584,6 +671,8 @@ object AliceSWProvider : MainAPI() {
                     ?: throw ErrorLoadingException("AliceSW denied the chapter API request (HTTP 403) and the website chapter ID was invalid.")
                 return try {
                     loadWebsiteChapter(chapterId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (fallbackError: Exception) {
                     throw ErrorLoadingException(
                         "AliceSW chapter API returned HTTP 403 and website fallback failed: ${fallbackError.message ?: "unknown error"}"
