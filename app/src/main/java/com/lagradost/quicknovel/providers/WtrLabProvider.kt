@@ -34,7 +34,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.withTimeout
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -123,37 +122,6 @@ object WtrLabProvider : MainAPI() {
     )
 
 
-    private fun imageUrlFromElement(element: org.jsoup.nodes.Element?): String? {
-        if (element == null) return null
-        val candidate = listOf("src", "data-src", "data-lazy-src", "data-original", "data-image")
-            .firstNotNullOfOrNull { key -> element.attr(key).takeIf { it.isNotBlank() } }
-            ?: element.attr("srcset").substringBefore(',').trim().substringBefore(' ')
-                .takeIf { it.isNotBlank() }
-            ?: Regex("""url\\(['"]?(.*?)['"]?\\)""")
-                .find(element.attr("style"))?.groupValues?.getOrNull(1)
-        return candidate?.takeIf { it.isNotBlank() }?.let { fixUrlNull(it) }
-    }
-
-    private fun imageUrlFromJson(node: JsonNode): String? {
-        if (node.isObject) {
-            val fields = node.fields()
-            while (fields.hasNext()) {
-                val field = fields.next()
-                val key = field.key.lowercase()
-                val value = field.value
-                if ((key.contains("image") || key.contains("cover") || key.contains("poster")) &&
-                    value.isTextual && value.asText().isNotBlank()
-                ) {
-                    return fixUrlNull(value.asText())
-                }
-                imageUrlFromJson(value)?.let { return it }
-            }
-        } else if (node.isArray) {
-            node.forEach { child -> imageUrlFromJson(child)?.let { return it } }
-        }
-        return null
-    }
-
     override suspend fun loadMainPage(
         page: Int,
         mainCategory: String?,
@@ -163,20 +131,12 @@ object WtrLabProvider : MainAPI() {
         val url =
             "$mainUrl/en/novel-list?page=$page&status=$mainCategory&orderBy=$orderBy&genre=$tag"
         val doc = app.get(url).document
-        val cards = doc.select(".series-list>div").ifEmpty {
-            doc.select("a[href*='/novel/']").map { it.parent() }.distinct()
-        }
-        val returnValue = cards.mapNotNull { select ->
-            val titleHolder = select.selectFirst("a[href*='/novel/']") ?: select.selectFirst("a")
-                ?: return@mapNotNull null
+        val returnValue = doc.select(".series-list>div").mapNotNull { select ->
+            val titleHolder = select.selectFirst("a") ?: return@mapNotNull null
             val href = titleHolder.attr("href")
-            val name = titleHolder.attr("title").ifBlank {
-                titleHolder.selectFirst("img")?.attr("alt").orEmpty().ifBlank { titleHolder.text().trim() }
-            }
-            if (name.isBlank() || href.isBlank()) return@mapNotNull null
+            val name = titleHolder.attr("title")
             newSearchResponse(name, href) {
-                posterUrl = imageUrlFromElement(titleHolder.selectFirst("img"))
-                    ?: imageUrlFromElement(select.selectFirst("img"))
+                posterUrl = fixUrlNull(select.selectFirst("a img")?.attr("src"))
                 posterHeaders = mapOf(CommonHeaders.useCloudflareKillerHeader to "false")
             }
         }
@@ -186,20 +146,12 @@ object WtrLabProvider : MainAPI() {
     override suspend fun search(query: String): List<SearchResponse> {
         val url = "$mainUrl/en/novel-finder?text=${query.replace(" ", "+")}"
         val doc = app.get(url).document
-        val cards = doc.select(".series-list>div").ifEmpty {
-            doc.select("a[href*='/novel/']").map { it.parent() }.distinct()
-        }
-        return cards.mapNotNull { select ->
-            val titleHolder = select.selectFirst("a[href*='/novel/']") ?: select.selectFirst("a")
-                ?: return@mapNotNull null
+        return doc.select(".series-list>div").mapNotNull { select ->
+            val titleHolder = select.selectFirst("a") ?: return@mapNotNull null
             val href = titleHolder.attr("href")
-            val name = titleHolder.attr("title").ifBlank {
-                titleHolder.selectFirst("img")?.attr("alt").orEmpty().ifBlank { titleHolder.text().trim() }
-            }
-            if (name.isBlank() || href.isBlank()) return@mapNotNull null
+            val name = titleHolder.attr("title")
             newSearchResponse(name, href) {
-                posterUrl = imageUrlFromElement(titleHolder.selectFirst("img"))
-                    ?: imageUrlFromElement(select.selectFirst("img"))
+                posterUrl = fixUrlNull(select.selectFirst("a img")?.attr("src"))
             }
         }
     }
@@ -245,11 +197,7 @@ object WtrLabProvider : MainAPI() {
         val id = chaptersJson.props.pageProps.serie.serieData.id.toString()
         return newStreamResponse(title, url, chapters) {
             synopsis = doc.selectFirst(".desc-wrap")?.text()
-            posterUrl = imageUrlFromElement(
-                doc.selectFirst(".image-wrap img, [class*=cover] img, [class*=poster] img, main img")
-            ) ?: imageUrlFromJson(chaptersJson.props.pageProps.serie.serieData.let {
-                parseJson<JsonNode>(json)
-            })
+            posterUrl = fixUrlNull(doc.selectFirst(".image-wrap > img")?.attr("src"))
             val details = doc.select("div.detail-buttons div")
             details.forEach { div ->
                 if (div.text().contains("Views")) {
@@ -536,22 +484,19 @@ object WtrLabProvider : MainAPI() {
 
     override suspend fun loadHtml(url: String): String? {
         val lastError = try {
-            return withTimeout(45_000L) { getChapterText(url) }
+            return getChapterText(url)
         } catch (cancelled: CancellationException) {
-            Log.w("WtrLabProvider", "chapter_api_path_cancelled_or_timed_out")
             throw cancelled
         } catch (e: Exception) {
-            Log.e("WtrLabProvider", "chapter_api_path_failed type=${e::class.java.simpleName} message=${e.message}", e)
             e
         }
         // Do not repeat the same AI request: after API mode fallback fails, use the website reader once.
-        Log.i("WtrLabProvider", "chapter_website_fallback_start")
-        val webHtml = withTimeout(45_000L) { WebViewResolver(scriptToFinish = """
+        val webHtml = WebViewResolver(scriptToFinish = """
             (function() {
                 var checkInterval = setInterval(function() {
-                    var element = document.querySelector(".chapter-body, [data-chapter-id]");
-                    var firstLine = element ? element.querySelector(".wtr-line, [data-line], p") : null;
-                    if (firstLine && (firstLine.innerText || firstLine.textContent || "").trim().length > 0) {
+                    var element = document.querySelector(".chapter-body");
+                    var firstLine = element ? element.querySelector("[data-line], .wtr-line, p") : null;
+                    if (firstLine && firstLine.innerText.trim().length > 0) {
                         clearInterval(checkInterval);
                         clearTimeout(failureTimeout);
                         NativeAndroid.onElementFound(element.innerHTML);
@@ -562,8 +507,7 @@ object WtrLabProvider : MainAPI() {
                     NativeAndroid.onElementError("WTR-LAB chapter body was not found after 30 seconds. The page may require verification or the reader layout may have changed.");
                 }, 30000);
             })();
-        """.trimIndent()).getHtml(url = url) } ?: throw (lastError ?: ErrorLoadingException("Could not load WTR-LAB chapter"))
-        Log.i("WtrLabProvider", "chapter_website_fallback_success chars=${webHtml.length}")
+        """.trimIndent()).getHtml(url = url) ?: throw (lastError ?: ErrorLoadingException("Could not load WTR-LAB chapter"))
         // Match LNReader's per-chapter status placement without guessing the website fallback mode.
         return formatWebsiteFallbackHtml(
             webHtml,
