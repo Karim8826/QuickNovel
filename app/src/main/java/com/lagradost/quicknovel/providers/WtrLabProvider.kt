@@ -545,6 +545,7 @@ object WtrLabProvider : MainAPI() {
                     json = WtrLabReaderRequest.create(
                         rawId = chapter.chapter.rawId,
                         chapterNo = chapter.chapter.order,
+                        chapterId = chapter.chapter.id,
                         mode = mode
                     )
                 )
