@@ -534,7 +534,6 @@ object WtrLabProvider : MainAPI() {
         val chaptersJson = parseJson<LoadJsonResponse.Root>(json)
         val chapter = chaptersJson.props.pageProps.serie
         val context = appContextForSettings()
-        val encryptionKey = getEncryptionKey(doc)
         val preferred = getTranslationMode(context)
         val modes = if (getFallbackToWeb(context) && preferred != "web") listOf(preferred, "web") else listOf(preferred)
         val errors = mutableListOf<String>()
@@ -549,7 +548,6 @@ object WtrLabProvider : MainAPI() {
                     json = WtrLabReaderRequest.create(
                         rawId = chapter.chapter.rawId,
                         chapterNo = chapter.chapter.order,
-                        chapterId = chapter.chapter.id,
                         mode = mode
                     )
                 )
@@ -563,39 +561,49 @@ object WtrLabProvider : MainAPI() {
                 if (responseJson.has("success") && !responseJson.path("success").asBoolean()) {
                     throw ErrorLoadingException(responseJson.path("message").asText("$mode request was not successful"))
                 }
-                val response = parseJson<LoadJsonResponse2.Root>(rawResponse)
-                val inlineBody = response.data?.data?.body.orEmpty()
-                val body = if (inlineBody.isNotBlank()) {
-                    inlineBody
-                } else {
-                    val contentUrl = response.contentUrl
-                        ?: throw ErrorLoadingException("$mode returned an empty chapter")
+                val responseJson = parseJson<JsonNode>(rawResponse)
+                val inlinePayload = responseJson.path("data").path("data").takeUnless { it.isMissingNode || it.isNull }
+                    ?: responseJson.path("data")
+                fun bodyFrom(node: JsonNode): String {
+                    val bodyNode = node.path("body")
+                    return when {
+                        bodyNode.isArray -> bodyNode.map { it.asText() }.filter { it.isNotBlank() }.joinToString("\n\n")
+                        bodyNode.isTextual -> bodyNode.asText()
+                        else -> ""
+                    }
+                }
+                var body = bodyFrom(inlinePayload)
+                if (body.isBlank()) {
+                    val contentUrl = responseJson.path("content_url").takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
+                        ?: responseJson.path("data").path("content_url").takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
+                        ?: throw ErrorLoadingException("$mode returned no chapter body or content URL")
                     val resolvedUrl = mainUrl.toHttpUrl().resolve(contentUrl)?.toString()
                         ?: throw ErrorLoadingException("$mode returned an invalid content URL")
                     val target = resolvedUrl.toHttpUrl()
                     if (target.scheme != "https" || !isWtrLabHost(target.host)) {
                         throw ErrorLoadingException("$mode content URL points outside WTR-LAB")
                     }
-                    val contentResponse = app.get(resolvedUrl, headers = mapOf("Accept" to "application/json"), referer = url)
-                    val contentText = contentResponse.text
+                    val contentResponse = app.get(resolvedUrl, headers = mapOf("Accept" to "application/json"), referer = url, timeout = 30)
                     if (!contentResponse.isSuccessful) {
                         throw ErrorLoadingException("$mode content URL: HTTP ${contentResponse.code}")
                     }
-                    val contentJson = runCatching { parseJson<JsonNode>(contentText) }.getOrNull()
+                    val contentJson = runCatching { parseJson<JsonNode>(contentResponse.text) }.getOrNull()
                         ?: throw ErrorLoadingException("$mode content URL returned non-JSON content")
-                    if (contentJson.hasNonNull("error") ||
-                        (contentJson.has("success") && !contentJson.path("success").asBoolean())) {
-                        throw ErrorLoadingException(contentJson.path("message").asText(
-                            contentJson.path("error").asText("content request failed")))
+                    if (contentJson.hasNonNull("error") || (contentJson.has("success") && !contentJson.path("success").asBoolean())) {
+                        throw ErrorLoadingException(contentJson.path("message").asText(contentJson.path("error").asText("content request failed")))
                     }
-                    parseJson<LoadJsonResponse2.Root>(contentText).data?.data?.body
-                        ?.takeIf { it.isNotBlank() }
-                        ?: throw ErrorLoadingException("$mode content URL returned an empty payload")
+                    val outerData = contentJson.path("data")
+                    val nestedPayload = outerData.path("data").takeUnless { it.isMissingNode || it.isNull } ?: outerData
+                    body = bodyFrom(nestedPayload)
+                    if (body.isBlank()) throw ErrorLoadingException("$mode content URL returned an empty payload")
                 }
-                val decoded = decryptContent(body, encryptionKey)
-                if (decoded.isEmpty() || decoded.all { it.isBlank() }) {
-                    throw ErrorLoadingException("$mode returned no readable chapter text")
+                // Current WTR-LAB API returns plain text paragraphs; older encrypted payloads remain supported.
+                val decoded = if (body.startsWith("arr:") || body.startsWith("str:")) {
+                    decryptContent(body, getEncryptionKey(doc))
+                } else {
+                    body.split(Regex("\\r?\\n\\s*\\r?\\n")).map { it.trim() }.filter { it.isNotBlank() }
                 }
+                if (decoded.isEmpty()) throw ErrorLoadingException("$mode returned no readable chapter text")
                 paragraphs = decoded
                 usedMode = mode
                 break
