@@ -2,6 +2,7 @@ package com.lagradost.quicknovel.providers
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import android.util.Base64
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.databind.JsonNode
@@ -544,6 +545,7 @@ object WtrLabProvider : MainAPI() {
         var usedMode: String? = null
         for (mode in modes) {
             try {
+                Log.i("WtrLabProvider", "chapter_request mode=$mode rawId=${chapter.chapter.rawId} chapterOrder=${chapter.chapter.order}")
                 val apiResponse = app.post(
                     url = "$mainUrl/api/reader/get",
                     headers = mapOf("Accept" to "application/json"),
@@ -556,6 +558,7 @@ object WtrLabProvider : MainAPI() {
                     )
                 )
                 val rawResponse = apiResponse.text
+                Log.i("WtrLabProvider", "chapter_response mode=$mode http=${apiResponse.code} chars=${rawResponse.length}")
                 if (!apiResponse.isSuccessful) {
                     throw ErrorLoadingException("$mode: HTTP ${apiResponse.code} — ${rawResponse.take(160).replace(Regex("<[^>]*>"), " ").trim()}")
                 }
@@ -586,7 +589,9 @@ object WtrLabProvider : MainAPI() {
                     if (target.scheme != "https" || !isWtrLabHost(target.host)) {
                         throw ErrorLoadingException("$mode content URL points outside WTR-LAB")
                     }
+                    Log.i("WtrLabProvider", "chapter_content_url_request mode=$mode host=${target.host}")
                     val contentResponse = app.get(resolvedUrl, headers = mapOf("Accept" to "application/json"), referer = url, timeout = 30)
+                    Log.i("WtrLabProvider", "chapter_content_url_response mode=$mode http=${contentResponse.code} chars=${contentResponse.text.length}")
                     if (!contentResponse.isSuccessful) {
                         throw ErrorLoadingException("$mode content URL: HTTP ${contentResponse.code}")
                     }
@@ -609,10 +614,12 @@ object WtrLabProvider : MainAPI() {
                 if (decoded.isEmpty()) throw ErrorLoadingException("$mode returned no readable chapter text")
                 paragraphs = decoded
                 usedMode = mode
+                Log.i("WtrLabProvider", "chapter_success mode=$mode paragraphs=${decoded.size} chars=${body.length}")
                 break
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
+                Log.e("WtrLabProvider", "chapter_mode_failed mode=$mode type=${e::class.java.simpleName} message=${e.message}", e)
                 errors += "$mode: ${e.message ?: "request failed"}"
             }
         }
