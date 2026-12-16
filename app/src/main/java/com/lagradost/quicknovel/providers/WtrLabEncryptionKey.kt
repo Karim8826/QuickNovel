@@ -6,7 +6,7 @@ package com.lagradost.quicknovel.providers
  * be regression-tested without network or device dependencies.
  */
 internal object WtrLabEncryptionKey {
-    private const val MARKER = "TextEncoder().encode(\\\""
+    private const val MARKER = "TextEncoder().encode(" + '"'
     private const val KEY_LENGTH = 32
 
     // Current WTR-LAB AES-GCM key, independently corroborated by the maintained
