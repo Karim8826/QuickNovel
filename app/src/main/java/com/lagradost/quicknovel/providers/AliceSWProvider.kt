@@ -544,7 +544,7 @@ object AliceSWProvider : MainAPI() {
         val matching = root.select("p, [data-line], .wtr-line, [class*=paragraph], [class*=line]")
         val leafBlocks = matching.filter { candidate ->
             candidate.text().isNotBlank() &&
-                matching.none { other -> other !== candidate && candidate.contains(other) }
+                matching.none { other -> other !== candidate && other.parents().any { parent -> parent === candidate } }
         }
         val blocks = leafBlocks
             .map { it.text().trim() to it }
