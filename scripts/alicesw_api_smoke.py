@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Live smoke checks for the public AliceSW v1 API used by AliceSWProvider."""
 import json
+from html.parser import HTMLParser
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -39,6 +40,55 @@ def items(payload):
             if isinstance(value, list):
                 return value
     return []
+
+class ChapterParagraphParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.in_main = 0
+        self.in_paragraph = 0
+        self.parts = []
+        self.current = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "main":
+            self.in_main += 1
+        if tag == "p" and self.in_main:
+            self.in_paragraph += 1
+
+    def handle_endtag(self, tag):
+        if tag == "p" and self.in_paragraph:
+            text = "".join(self.current).strip()
+            if text:
+                self.parts.append(text)
+            self.current = []
+            self.in_paragraph -= 1
+        if tag == "main" and self.in_main:
+            self.in_main -= 1
+
+    def handle_data(self, data):
+        if self.in_paragraph:
+            self.current.append(data)
+
+
+def check_public_reader_fallback(chapter_id):
+    url = f"https://www.alicesw.com/read/{chapter_id}"
+    headers = {
+        "User-Agent": HEADERS["User-Agent"],
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+        "Referer": "https://www.alicesw.com/",
+    }
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=30) as response:
+        html = response.read().decode("utf-8", errors="replace")
+    parser = ChapterParagraphParser()
+    parser.feed(html)
+    text = "\\n".join(parser.parts)
+    if len(text) < 200:
+        raise RuntimeError("AliceSW public reader page did not expose readable chapter paragraphs")
+    print(f"PASS public website chapter fallback ({len(text)} characters)")
+    return text
+
 
 def check(label, fn):
     result = fn()
@@ -99,16 +149,23 @@ def main():
     chapter_no = chapters[0].get("chapter_no") or chapters[0].get("chapter_number")
     assert chapter_no is not None, "first chapter has no chapter number"
 
-    chapter_payload = check(
-        "chapter content endpoint",
-        lambda: get_json(f"/api/v1/chapters/{chapter_no}"),
-    )
-    chapter = unwrap(chapter_payload)
-    assert isinstance(chapter, dict), "chapter response is not an object"
-    if chapter.get("can_read") is False:
-        print("INFO first selected chapter is locked for guest access; endpoint responded correctly")
+    try:
+        chapter_payload = check(
+            "chapter content endpoint",
+            lambda: get_json(f"/api/v1/chapters/{chapter_no}"),
+        )
+    except RuntimeError as error:
+        if "HTTP 403" not in str(error):
+            raise
+        print("INFO legacy chapter API returned HTTP 403; validating the public website fallback")
+        check_public_reader_fallback(chapter_no)
     else:
-        assert chapter.get("content"), "chapter response has no content"
+        chapter = unwrap(chapter_payload)
+        assert isinstance(chapter, dict), "chapter response is not an object"
+        if chapter.get("can_read") is False:
+            print("INFO first selected chapter is locked for guest access; endpoint responded correctly")
+        else:
+            assert chapter.get("content"), "chapter response has no content"
 
     print(f"PASS AliceSW live smoke suite (book id {book_id}, {len(chapters)} chapters returned)")
 
