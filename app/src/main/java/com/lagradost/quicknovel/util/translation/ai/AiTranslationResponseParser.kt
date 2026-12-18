@@ -16,7 +16,7 @@ internal object AiTranslationResponseParser {
         val content = root.path("message").path("content")
         if (content.isArray) {
             val text = content.mapNotNull { it.path("text").asText("").takeIf { value -> value.isNotBlank() } }
-                .joinToString("\\n")
+                .joinToString("\n")
             if (text.isNotBlank()) return text
         }
         throw IllegalStateException("Cohere returned no text content.")
