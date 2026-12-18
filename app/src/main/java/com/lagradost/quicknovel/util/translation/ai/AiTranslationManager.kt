@@ -463,7 +463,8 @@ class AiTranslationManager(context: Context) {
                     error
                 )
                 if ((error !is RetryableAiException && error !is IOException) || attempt >= MAX_SERVER_RETRIES) throw error
-                delay(error.retryAfterMs ?: (1000L shl attempt))
+                val retryDelayMs = (error as? RetryableAiException)?.retryAfterMs ?: (1000L shl attempt)
+                delay(retryDelayMs)
             }
         }
         throw lastError ?: IllegalStateException("AI translation failed.")
