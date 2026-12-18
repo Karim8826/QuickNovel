@@ -680,7 +680,7 @@ object AliceSWProvider : MainAPI() {
             scriptToFinish = script
         ).getHtml(
             url = websiteUrl,
-            referer = "https://www.alicesw.com/"
+            referer = mainUrl
         ) ?: throw ErrorLoadingException("AliceSW website reader did not return rendered HTML.")
         val content = extractWebsiteChapterContent(renderedHtml)
         Log.i("AliceSWProvider", "website_fallback_success chapterId=$chapterId chars=${content.length}")
