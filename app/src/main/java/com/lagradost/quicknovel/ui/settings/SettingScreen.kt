@@ -74,6 +74,8 @@ import com.lagradost.quicknovel.update.GithubScreen
 import com.lagradost.quicknovel.providers.AliceSWAuth
 import com.lagradost.quicknovel.providers.WtrLabProvider
 import com.lagradost.quicknovel.util.translation.ai.AiTranslationSettings
+import com.lagradost.quicknovel.util.QuickNovelDiagnostics
+import android.os.Process
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.downloader.BookLimiter
 import com.lagradost.quicknovel.mvvm.logError
@@ -626,21 +628,59 @@ object SettingScreen : SearchableSettings {
                         Text(if (showGuide) "Hide setup guide" else "Step-by-step setup guide")
                     }
                     if (showGuide) {
-                        Text(
-                            when (provider) {
-                                AiTranslationSettings.PROVIDER_GEMINI ->
-                                    "1. Open Google AI Studio. 2. Create a Gemini API key on an eligible free-tier project. 3. Paste it above. 4. Save and select AI chapter translation in the reader."
-                                AiTranslationSettings.PROVIDER_COHERE ->
-                                    "1. Open the Cohere dashboard. 2. Create a trial API key. 3. Paste it above. 4. Save and select AI chapter translation in the reader."
-                                AiTranslationSettings.PROVIDER_GROQ ->
-                                    "1. Open GroqCloud Console. 2. Create an API key while using the Free plan. 3. Paste it above. 4. Save and select AI chapter translation in the reader."
-                                else ->
-                                    "1. Create a Cloudflare account on the Free plan. 2. Open AI → Workers AI → Use REST API. 3. Create a Workers AI token with Read and Edit permissions and copy your Account ID. 4. Paste both above. 5. Save and select AI chapter translation in the reader."
-                            }
-                        )
+                        val guideUrl = when (provider) {
+                            AiTranslationSettings.PROVIDER_GEMINI -> "https://aistudio.google.com/app/apikey"
+                            AiTranslationSettings.PROVIDER_COHERE -> "https://dashboard.cohere.com/api-keys"
+                            AiTranslationSettings.PROVIDER_GROQ -> "https://console.groq.com/keys"
+                            else -> "https://dash.cloudflare.com/"
+                        }
+                        val guideSteps = when (provider) {
+                            AiTranslationSettings.PROVIDER_GEMINI -> listOf(
+                                "1. Open Google AI Studio and sign in.",
+                                "2. Create an API key for a project eligible for the Gemini API free tier. Do not enable Cloud Billing if you want to avoid paid usage.",
+                                "3. Copy the key once and paste it in the masked key field above. Add another key on a new line only if it belongs to an account/project you control.",
+                                "4. Save. In the reader, open Settings → Translate, enable AI chapter translation, choose source and target languages, then tap Apply.",
+                                "5. If you receive quota or rate-limit errors, wait for the provider's reset or choose another configured model. QuickNovel does not switch to a paid model."
+                            )
+                            AiTranslationSettings.PROVIDER_COHERE -> listOf(
+                                "1. Open the Cohere dashboard and sign in or create an account.",
+                                "2. Create a trial API key from the API Keys page. Cohere's North Small Translate model is purpose-built for translation.",
+                                "3. Paste the key above. Put each additional key on its own line; keys are stored encrypted on this device.",
+                                "4. Save. In the reader, enable AI chapter translation, select the language pair, and tap Apply.",
+                                "5. Trial and production keys are subject to model-specific rate limits. A quota error is not fixed by repeatedly retrying; wait for the reset or select another model."
+                            )
+                            AiTranslationSettings.PROVIDER_GROQ -> listOf(
+                                "1. Open GroqCloud Console and create or sign in to your account.",
+                                "2. Create an API key. Keep your account on the Free plan if you do not want paid usage.",
+                                "3. Paste the key above and save. Qwen 3.8 27B is currently marked Preview, so availability and limits can change.",
+                                "4. In the reader, enable AI chapter translation, choose the language pair, and tap Apply.",
+                                "5. Check Groq's current model and account limits before translating long chapters. Preview models can be changed or retired."
+                            )
+                            else -> listOf(
+                                "1. Create or sign in to a Cloudflare account and open Workers AI → Use REST API.",
+                                "2. Create a Workers AI API token with Workers AI - Read and Workers AI - Edit permissions. Copy the Account ID shown on that page.",
+                                "3. Paste the 32-character Account ID and API token above, then save. The token is stored encrypted on this device.",
+                                "4. In the reader, enable AI chapter translation, choose the language pair, and tap Apply.",
+                                "5. Workers Free includes a daily 10,000-Neuron allowance. On Workers Paid, usage above the free allocation is billed. To avoid charges, remain on Workers Free; requests above the free allowance should fail rather than be treated as unlimited free use."
+                            )
+                        }
+                        guideSteps.forEach { step ->
+                            Text(step, modifier = Modifier.padding(vertical = 3.dp))
+                        }
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(guideUrl)))
+                            }.onFailure { showToast(it.message ?: "Could not open provider setup page.") }
+                        }) {
+                            Text("Open official ${AiTranslationSettings.getProviderDisplayName(provider)} setup page")
+                        }
                     }
                     Text(
-                        "QuickNovel never enables billing, buys credits, or falls back to paid models. A provider's free quota can still be exhausted; wait for its reset or choose another configured model.",
+                        when (provider) {
+                            AiTranslationSettings.PROVIDER_GROQ -> "Free-plan limits apply, but this model is Preview and can change. Do not use it if your Groq account is configured for paid usage and you have not checked its pricing."
+                            AiTranslationSettings.PROVIDER_CLOUDFLARE -> "Workers Free has a daily free allowance. Workers Paid can bill usage above it. QuickNovel cannot see or change your provider billing plan; check it before saving a token."
+                            else -> "QuickNovel does not enable billing or buy credits. Provider quotas can be exhausted; wait for reset or choose another configured model. Billing eligibility is controlled by the provider account."
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -691,7 +731,9 @@ fun LogcatDialog(dismiss: () -> Unit) {
     LaunchedEffect(dismiss) {
         try {
             // https://developer.android.com/studio/command-line/logcat
-            val process = Runtime.getRuntime().exec("logcat --binary -d")
+            val process = Runtime.getRuntime().exec(
+                arrayOf("logcat", "--binary", "-d", "--pid=${Process.myPid()}")
+            )
             val items = arrayListOf<LogcatItem>()
             LogcatBinaryParser(process.inputStream).use { parser ->
                 while (true) {
@@ -699,7 +741,7 @@ fun LogcatDialog(dismiss: () -> Unit) {
                     items.add(item)
                 }
             }
-
+            process.waitFor()
             list.value = items.toPersistentList()
         } catch (e: Exception) {
             logError(e) // kinda ironic
@@ -768,7 +810,10 @@ fun LogcatDialog(dismiss: () -> Unit) {
                 onClick = {
                     clipboardHelper(
                         txt("Logcat"),
-                        list.value.joinToString(separator = "\n\n") { it.toString() }
+                        "=== QuickNovel diagnostic history (survives app restarts) ===\n" +
+                            QuickNovelDiagnostics.readPersistentLog() +
+                            "\n=== Current app-process Logcat ===\n" +
+                            list.value.joinToString(separator = "\n\n") { it.toString() }
                     )
                 }
             )
