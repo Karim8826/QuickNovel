@@ -579,7 +579,7 @@ object SettingScreen : SearchableSettings {
                         AiTranslationSettings.PROVIDER_COHERE -> OutlinedTextField(
                             value = cohereKeys,
                             onValueChange = { cohereKeys = it; validationError = "" },
-                            label = { Text("Cohere trial keys — one per line") },
+                            label = { Text("Cohere API keys — one per line") },
                             modifier = Modifier.fillMaxWidth(),
                             minLines = 2,
                             maxLines = 4,
@@ -645,10 +645,10 @@ object SettingScreen : SearchableSettings {
                             )
                             AiTranslationSettings.PROVIDER_COHERE -> listOf(
                                 "1. Open the Cohere dashboard and sign in or create an account.",
-                                "2. Create a trial API key from the API Keys page. Cohere's North Small Translate model is purpose-built for translation.",
+                                "2. Create an API key from the API Keys page. A trial key can be used within Cohere's trial limits; production keys follow your account's plan and billing.",
                                 "3. Paste the key above. Put each additional key on its own line; keys are stored encrypted on this device.",
                                 "4. Save. In the reader, enable AI chapter translation, select the language pair, and tap Apply.",
-                                "5. Trial and production keys are subject to model-specific rate limits. A quota error is not fixed by repeatedly retrying; wait for the reset or select another model."
+                                "5. Trial and production keys have different limits and billing terms. A quota error is not fixed by repeatedly retrying; wait for the reset or select another model."
                             )
                             AiTranslationSettings.PROVIDER_GROQ -> listOf(
                                 "1. Open GroqCloud Console and create or sign in to your account.",
