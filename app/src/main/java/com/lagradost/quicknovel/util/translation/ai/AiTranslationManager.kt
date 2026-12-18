@@ -439,7 +439,7 @@ class AiTranslationManager(context: Context) {
                 // Automatic rotation is opt-in. Manual mode keeps the user's selected key
                 // and reports the failure without silently changing credentials.
                 val autoRotation = AiTranslationSettings.isAutomaticKeyRotationEnabled(appContext, provider)
-                if (!AiKeyRotationPolicy.shouldRotate(autoRotation, AiKeyRotationPolicy.Trigger.QUOTA_EXHAUSTED)) {
+                if (!AiKeyRotationPolicy.shouldRotate(autoRotation, provider, AiKeyRotationPolicy.Trigger.QUOTA_EXHAUSTED)) {
                     throw quota
                 }
                 // Try each saved key for this same model at most once; never use paid fallback.
@@ -457,7 +457,7 @@ class AiTranslationManager(context: Context) {
                 // Authentication rejection can indicate one invalid credential. Rotate only
                 // when the user has explicitly enabled automatic rotation for this provider.
                 val autoRotation = AiTranslationSettings.isAutomaticKeyRotationEnabled(appContext, provider)
-                if (!AiKeyRotationPolicy.shouldRotate(autoRotation, AiKeyRotationPolicy.Trigger.AUTHENTICATION_REJECTED)) {
+                if (!AiKeyRotationPolicy.shouldRotate(autoRotation, provider, AiKeyRotationPolicy.Trigger.AUTHENTICATION_REJECTED)) {
                     throw authentication
                 }
                 val tried = attemptedKeys + selectedKey
