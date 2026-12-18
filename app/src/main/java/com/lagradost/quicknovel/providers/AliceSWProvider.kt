@@ -748,11 +748,28 @@ object AliceSWProvider : MainAPI() {
             if (!refreshedToken.isNullOrBlank()) {
                 Log.i("AliceSWProvider", "chapter_token_refresh_retry chapterId=$apiChapterId")
                 authenticatedHeaders = authenticatedHeaders + ("Authorization" to "Bearer $refreshedToken")
-                response = app.get(
-                    url,
-                    headers = authenticatedHeaders,
-                    timeout = 20
-                )
+                response = try {
+                    app.get(
+                        url,
+                        headers = authenticatedHeaders,
+                        timeout = 20
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (retryError: Exception) {
+                    Log.w("AliceSWProvider", "chapter_api_refresh_retry_network_failure chapterId=$apiChapterId message=${retryError.message}")
+                    val chapterId = websiteChapterId.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
+                        ?: throw ErrorLoadingException("AliceSW chapter API retry failed and the website chapter ID was invalid.")
+                    return try {
+                        loadWebsiteChapter(chapterId, refreshedToken)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (fallbackError: Exception) {
+                        throw ErrorLoadingException(
+                            "AliceSW chapter API retry failed: ${retryError.message ?: "network error"}. Website fallback also failed: ${fallbackError.message ?: "unknown error"}"
+                        )
+                    }
+                }
             } else {
                 Log.w("AliceSWProvider", "chapter_token_refresh_unavailable chapterId=$apiChapterId")
             }
