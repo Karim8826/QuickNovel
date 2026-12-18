@@ -616,8 +616,8 @@ object SettingScreen : SearchableSettings {
                         when (provider) {
                             AiTranslationSettings.PROVIDER_GEMINI -> "Google's free-tier eligibility and limits depend on the account and project."
                             AiTranslationSettings.PROVIDER_COHERE -> "Cohere trial usage is limited. Trial keys must be used within Cohere's trial terms."
-                            AiTranslationSettings.PROVIDER_GROQ -> "Groq free-plan requests and token throughput are limited by model. No paid fallback is used."
-                            else -> "Workers AI includes a daily free Neuron allocation. Requests stop when the free allowance or model capacity is exhausted."
+                            AiTranslationSettings.PROVIDER_GROQ -> "Qwen 3.8 27B is a Preview model. Free-plan limits apply only while your Groq account remains on the Free plan; paid-plan usage follows Groq billing."
+                            else -> "Workers Free includes 10,000 Neurons per day. Requests above the allowance fail on Workers Free; Workers Paid can bill usage above the allowance."
                         },
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -777,7 +777,7 @@ fun LogcatDialog(dismiss: () -> Unit) {
                                     Date(System.currentTimeMillis())
                                 )
 
-                                val file = FileHelper.logcat.createFile(context, "logcat_${date}")
+                                val file = FileHelper.logcat.createFile(context, "quicknovel_diagnostics_${date}")
                                     ?: throw ErrorLoadingException("Unable to create file")
                                 val stream = file.openOutputStream(append = false)
                                     ?: throw ErrorLoadingException("Unable to create stream")
@@ -810,7 +810,10 @@ fun LogcatDialog(dismiss: () -> Unit) {
                 onClick = {
                     clipboardHelper(
                         txt("Logcat"),
-                        "=== QuickNovel diagnostic history (survives app restarts) ===\n" +
+                        "=== QuickNovel diagnostic export ===\n" +
+                            "appVersion=${BuildConfig.VERSION_NAME} sdk=${Build.VERSION.SDK_INT} device=${Build.MANUFACTURER} ${Build.MODEL}\n" +
+                            "capturedAt=${SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())}\n" +
+                            "=== QuickNovel diagnostic history (survives app restarts) ===\n" +
                             QuickNovelDiagnostics.readPersistentLog() +
                             "\n=== Current app-process Logcat ===\n" +
                             list.value.joinToString(separator = "\n\n") { it.toString() }
