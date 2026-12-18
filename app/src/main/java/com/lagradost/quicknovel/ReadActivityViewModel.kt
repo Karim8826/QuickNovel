@@ -82,6 +82,7 @@ import io.noties.markwon.image.AsyncDrawable
 import io.noties.markwon.image.AsyncDrawableSpan
 import io.noties.markwon.image.ImageSizeResolver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -685,6 +686,7 @@ class ReadActivityViewModel : ViewModel() {
 
     private val chapterMutex = Mutex()
     private val chapterExpandMutex = Mutex()
+    private var chapterCachePruneJob: Job? = null
 
     private val requested: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
@@ -768,19 +770,22 @@ class ReadActivityViewModel : ViewModel() {
      * persisted by the book/file layer, so dropping distant rendered spans does not discard
      * downloaded chapters; they can be parsed again if the reader scrolls back.
      */
-    private fun pruneChapterCache(index: Int) = ioSafe {
-        if (index == Int.MIN_VALUE) return@ioSafe
-        chapterMutex.withLock {
-            val stale = ReaderChapterCachePolicy.indicesOutsideWindow(
-                chapterIndices = chapterData.keys,
-                currentIndex = index,
-                preloadBefore = chapterPaddingBottom,
-                preloadAfter = chapterPaddingTop
-            )
-            stale.forEach { chapterIndex ->
-                if (!loading.contains(chapterIndex)) {
-                    chapterData.remove(chapterIndex)
-                    requested.remove(chapterIndex)
+    private fun pruneChapterCache(index: Int) {
+        if (index == Int.MIN_VALUE) return
+        chapterCachePruneJob?.cancel()
+        chapterCachePruneJob = viewModelScope.launch(Dispatchers.IO) {
+            chapterMutex.withLock {
+                val stale = ReaderChapterCachePolicy.indicesOutsideWindow(
+                    chapterIndices = chapterData.keys,
+                    currentIndex = index,
+                    preloadBefore = chapterPaddingBottom,
+                    preloadAfter = chapterPaddingTop
+                )
+                stale.forEach { chapterIndex ->
+                    if (!loading.contains(chapterIndex)) {
+                        chapterData.remove(chapterIndex)
+                        requested.remove(chapterIndex)
+                    }
                 }
             }
         }
