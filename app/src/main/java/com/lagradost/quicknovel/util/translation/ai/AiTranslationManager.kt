@@ -339,7 +339,6 @@ class AiTranslationManager(context: Context) {
             try {
                 return withContext(Dispatchers.IO) {
                     val isGemini = provider == AiTranslationSettings.PROVIDER_GEMINI
-                    val isCloudflare = provider == AiTranslationSettings.PROVIDER_CLOUDFLARE
                     val providerName = AiTranslationSettings.getProviderDisplayName(provider)
                     val endpoint = when (provider) {
                         AiTranslationSettings.PROVIDER_COHERE -> "https://api.cohere.com/v2/chat"
