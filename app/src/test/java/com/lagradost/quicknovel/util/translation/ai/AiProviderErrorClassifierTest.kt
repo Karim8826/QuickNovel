@@ -16,6 +16,24 @@ class AiProviderErrorClassifierTest {
     }
 
     @Test
+    fun cohereMonthlyTrialExhaustionIsDifferentFromPerMinuteThrottling() {
+        assertEquals(
+            AiProviderErrorClassifier.Disposition.QUOTA_EXHAUSTED,
+            AiProviderErrorClassifier.classify429(
+                AiTranslationSettings.PROVIDER_COHERE,
+                """{"message":"Trial key monthly limit exceeded"}"""
+            )
+        )
+        assertEquals(
+            AiProviderErrorClassifier.Disposition.RATE_LIMITED,
+            AiProviderErrorClassifier.classify429(
+                AiTranslationSettings.PROVIDER_COHERE,
+                """{"message":"You are past the per minute request limit"}"""
+            )
+        )
+    }
+
+    @Test
     fun cloudflareDailyFreeAllocationIsExhaustedButCapacityIsTemporary() {
         assertEquals(
             AiProviderErrorClassifier.Disposition.QUOTA_EXHAUSTED,
