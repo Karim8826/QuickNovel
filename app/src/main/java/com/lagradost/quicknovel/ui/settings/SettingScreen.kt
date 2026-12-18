@@ -643,9 +643,9 @@ object SettingScreen : SearchableSettings {
                             AiTranslationSettings.PROVIDER_GEMINI -> listOf(
                                 "1. Open Google AI Studio and sign in.",
                                 "2. Create an API key for a project eligible for the Gemini API free tier. Do not enable Cloud Billing if you want to avoid paid usage.",
-                                "3. Copy the key once and paste it in the masked key field above. Add another key on a new line only if it belongs to an account/project you control.",
+                                "3. Copy the key once and paste it in the masked key field above. Add another key on a new line only if it belongs to a separate eligible project you control; Gemini quotas are shared by all keys in the same project.",
                                 "4. Save. In the reader, open Settings → Translate, enable AI chapter translation, choose source and target languages, then tap Apply.",
-                                "5. If you receive quota or rate-limit errors, wait for the provider's reset or choose another configured model. QuickNovel does not switch to a paid model."
+                                "5. If you receive quota or rate-limit errors, wait for the provider's reset or choose another configured model. QuickNovel does not switch to a paid model. Keys from the same Google project share its quota."
                             )
                             AiTranslationSettings.PROVIDER_COHERE -> listOf(
                                 "1. Open the Cohere dashboard and sign in or create an account.",
@@ -657,7 +657,7 @@ object SettingScreen : SearchableSettings {
                             AiTranslationSettings.PROVIDER_GROQ -> listOf(
                                 "1. Open GroqCloud Console and create or sign in to your account.",
                                 "2. Create an API key. Keep your account on the Free plan if you do not want paid usage.",
-                                "3. Paste the key above and save. Qwen 3.8 27B is currently marked Preview, so availability and limits can change.",
+                                "3. Paste the key above and save. Qwen 3.8 27B is currently marked Preview, so availability and limits can change. Groq limits are organization-wide; keys in the same organization share the same quota.",
                                 "4. In the reader, enable AI chapter translation, choose the language pair, and tap Apply.",
                                 "5. Check Groq's current model and account limits before translating long chapters. Preview models can be changed or retired."
                             )
