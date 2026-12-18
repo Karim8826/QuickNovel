@@ -1,4 +1,4 @@
-name: AliceSW provider build
+name: QuickNovel performance validation
 
 on:
   push:
@@ -6,6 +6,7 @@ on:
       - feature/alicesw-provider
       - feature/wtrlab-embedded-login
       - feature/ai-translation-modes
+      - performance/mi-a2-lite
   workflow_dispatch:
 
 permissions:
@@ -56,7 +57,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: quicknovel-ai-translation-debug
+          name: quicknovel-mi-a2-lite-debug
           path: app/build/outputs/apk/debug/*.apk
 
   live-api-smoke:
