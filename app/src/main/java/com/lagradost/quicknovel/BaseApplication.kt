@@ -4,10 +4,12 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.util.Log
 import androidx.work.Configuration
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.lagradost.quicknovel.util.ImageLoader
+import com.lagradost.quicknovel.util.QuickNovelDiagnostics
 import com.lagradost.quicknovel.DataStore.getKey
 import com.lagradost.quicknovel.DataStore.getKeys
 import com.lagradost.quicknovel.DataStore.removeKey
@@ -16,6 +18,17 @@ import com.lagradost.quicknovel.DataStore.setKey
 import java.lang.ref.WeakReference
 
 class BaseApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider  {
+    private var previousUncaughtHandler: Thread.UncaughtExceptionHandler? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        previousUncaughtHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            QuickNovelDiagnostics.uncaught(thread.name, error)
+            previousUncaughtHandler?.uncaughtException(thread, error)
+        }
+    }
+
     override fun attachBaseContext(base: Context?) {
         super.attachBaseContext(base)
         context = base

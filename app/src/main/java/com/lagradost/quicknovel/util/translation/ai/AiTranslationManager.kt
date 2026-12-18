@@ -2,6 +2,7 @@ package com.lagradost.quicknovel.util.translation.ai
 
 import android.content.Context
 import com.lagradost.quicknovel.DataStore
+import com.lagradost.quicknovel.util.QuickNovelDiagnostics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -35,9 +36,31 @@ class AiTranslationManager(context: Context) {
         chapterIndex: Int,
         progress: suspend (Int, Int) -> Unit = { _, _ -> }
     ): List<String> {
+        val provider = AiTranslationSettings.getProvider(appContext)
+        val model = AiTranslationSettings.getModel(appContext, provider)
+        QuickNovelDiagnostics.event(
+            "ai_translation_start",
+            "provider=$provider model=$model chapterIndex=$chapterIndex paragraphs=${paragraphs.size} characters=${paragraphs.sumOf { it.length }} source=$from target=$to"
+        )
         translationMutex.lock()
         try {
-            return translateLocked(paragraphs, from, to, novelId, chapterIndex, progress)
+            val result = translateLocked(paragraphs, from, to, novelId, chapterIndex, progress)
+            QuickNovelDiagnostics.event(
+                "ai_translation_complete",
+                "provider=$provider model=$model chapterIndex=$chapterIndex outputParagraphs=${result.size}"
+            )
+            return result
+        } catch (cancelled: CancellationException) {
+            QuickNovelDiagnostics.event("ai_translation_cancelled", "provider=$provider model=$model chapterIndex=$chapterIndex")
+            throw cancelled
+        } catch (error: Throwable) {
+            QuickNovelDiagnostics.failure(
+                "QuickNovelAI",
+                "ai_translation_failed",
+                "provider=$provider model=$model chapterIndex=$chapterIndex source=$from target=$to",
+                error
+            )
+            throw error
         } finally {
             translationMutex.unlock()
         }
@@ -74,6 +97,10 @@ class AiTranslationManager(context: Context) {
 
         // Cached translations stay available offline, but failed analysis remains retryable.
         val cachedBeforeAnalysis = currentCacheFile().let { readCached(it, paragraphs) }
+        QuickNovelDiagnostics.event(
+            "ai_translation_cache",
+            "provider=$provider model=$model chapterIndex=$chapterIndex hit=${cachedBeforeAnalysis != null}"
+        )
         val apiKey = AiTranslationSettings.getActiveProviderKey(appContext, provider)
         val analysisPending = novelContext.chapterHashes[chapterKey] != sourceHash
 
@@ -151,6 +178,10 @@ class AiTranslationManager(context: Context) {
         val glossaryText = novelContext.glossary.entries.take(MAX_GLOSSARY_ENTRIES)
             .joinToString("\n") { (source, target) -> "$source = $target" }
         val total = batches.size
+        QuickNovelDiagnostics.event(
+            "ai_translation_batches",
+            "provider=$provider model=$model chapterIndex=$chapterIndex chunks=${chunks.size} batches=$total pending=${batches.sumOf { batch -> batch.count { translated[it.first] == null } }}"
+        )
 
         batches.forEachIndexed { batchIndex, batch ->
             coroutineContext.ensureActive()
@@ -181,7 +212,15 @@ class AiTranslationManager(context: Context) {
                 appendLine("Paragraphs JSON:")
                 append(payload)
             }
+            QuickNovelDiagnostics.event(
+                "ai_translation_batch_start",
+                "provider=$provider model=$model chapterIndex=$chapterIndex batch=${batchIndex + 1}/$total chunks=${pendingBatch.size} characters=${pendingBatch.sumOf { it.second.length }}"
+            )
             val parsed = parseTranslations(request(apiKey, model, prompt, provider), pendingBatch.map { it.first })
+            QuickNovelDiagnostics.event(
+                "ai_translation_batch_response_parsed",
+                "provider=$provider model=$model chapterIndex=$chapterIndex batch=${batchIndex + 1}/$total translatedChunks=${parsed.size}"
+            )
             val expectedIds = pendingBatch.map { it.first }.toSet()
             if (parsed.keys != expectedIds) {
                 throw IllegalStateException("${AiTranslationSettings.getProviderDisplayName(provider)} returned missing, extra or invalid chunk IDs. Retry this chapter.")
@@ -315,6 +354,10 @@ class AiTranslationManager(context: Context) {
                         val body = DataStore.mapper.writeValueAsBytes(bodyObject)
                         connection.outputStream.use { it.write(body) }
                         val status = connection.responseCode
+                        QuickNovelDiagnostics.event(
+                            "ai_http_response",
+                            "provider=$provider model=$model status=$status attempt=${attempt + 1} requestBytes=${body.size}"
+                        )
                         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                         val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                         if (status == 401 || status == 403 && isCloudflare) {
@@ -337,6 +380,12 @@ class AiTranslationManager(context: Context) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (authentication: AiAuthenticationException) {
+                QuickNovelDiagnostics.failure(
+                    "QuickNovelAI",
+                    "ai_authentication_rejected",
+                    "provider=$provider model=$model attempt=${attempt + 1}",
+                    authentication
+                )
                 // Only an authentication rejection triggers same-provider key failover.
                 // Quota/rate-limit responses are never used to rotate around provider limits.
                 val tried = attemptedKeys + selectedKey
@@ -345,6 +394,12 @@ class AiTranslationManager(context: Context) {
                 throw authentication
             } catch (error: Exception) {
                 lastError = error
+                QuickNovelDiagnostics.failure(
+                    "QuickNovelAI",
+                    "ai_http_request_failed",
+                    "provider=$provider model=$model attempt=${attempt + 1} retryable=${error is RetryableAiException || error is IOException}",
+                    error
+                )
                 if ((error !is RetryableAiException && error !is IOException) || attempt >= MAX_SERVER_RETRIES) throw error
                 delay(1000L shl attempt)
             }

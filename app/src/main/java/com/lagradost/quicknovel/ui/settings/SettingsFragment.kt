@@ -19,6 +19,7 @@ import com.lagradost.quicknovel.APIRepository.Companion.providersActive
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.compose.LaunchedEffectSkipFirst
 import com.lagradost.quicknovel.util.Apis.Companion.apis
+import com.lagradost.quicknovel.util.QuickNovelDiagnostics
 import com.lagradost.quicknovel.util.Apis.Companion.getApiSettings
 import com.lagradost.quicknovel.util.SingleSelectionHelper.showMultiDialog
 import com.lagradost.quicknovel.util.SubtitleHelper
@@ -375,11 +376,24 @@ class SettingsFragment : PreferenceFragmentCompat() {
             val logList = mutableListOf<String>()
             try {
                 // https://developer.android.com/studio/command-line/logcat
-                val process = Runtime.getRuntime().exec("logcat -d")
+                val packageInfo = requireContext().packageManager.getPackageInfo(requireContext().packageName, 0)
+                logList.add("=== QuickNovel diagnostic export ===")
+                logList.add("appVersion=${packageInfo.versionName ?: "unknown"} versionCode=${packageInfo.longVersionCode}")
+                logList.add("androidSdk=${android.os.Build.VERSION.SDK_INT} device=${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                logList.add("CapturedAt=${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
+                logList.add("=== Logcat (threadtime; app-visible buffers) ===")
+                val process = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "threadtime"))
                 val bufferedReader = BufferedReader(InputStreamReader(process.inputStream))
                 bufferedReader.lineSequence().forEach { logList.add(it) }
+                val exitCode = process.waitFor()
+                if (exitCode != 0) {
+                    logList.add("LOGCAT_CAPTURE_EXIT_CODE=$exitCode")
+                }
+                QuickNovelDiagnostics.event("logcat_export_created", "lines=${logList.size} exitCode=$exitCode")
             } catch (e: Exception) {
+                QuickNovelDiagnostics.failure("QuickNovelDiagnostics", "logcat_capture_failed", "operation=export", e)
                 logError(e) // kinda ironic
+                logList.add("LOGCAT_CAPTURE_FAILED exceptionType=${e.javaClass.name}")
             }
 
             val adapter = LogcatAdapter().apply { submitList(logList) }

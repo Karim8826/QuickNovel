@@ -70,6 +70,7 @@ import com.lagradost.quicknovel.util.CoilImagesPlugin.CoilStore
 import com.lagradost.quicknovel.util.Coroutines.ioSafe
 import com.lagradost.quicknovel.util.Coroutines.runOnMainThread
 import com.lagradost.quicknovel.util.translation.TranslationManager
+import com.lagradost.quicknovel.util.QuickNovelDiagnostics
 import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
 import com.lagradost.quicknovel.util.translation.ai.AiTranslationManager
 import io.noties.markwon.AbstractMarkwonPlugin
@@ -1059,7 +1060,12 @@ class ReadActivityViewModel : ViewModel() {
             }
         } catch (t: Throwable) {
             // Tasks.await may throw
-            Log.e("QuickNovelChapter", "chapter_failed provider=$providerName index=$index type=${t::class.java.simpleName} message=${t.message}", t)
+            QuickNovelDiagnostics.failure(
+                tag = "QuickNovelChapter",
+                operation = "chapter_load_failed",
+                details = "provider=$providerName chapterIndex=$index reload=$reload",
+                error = t
+            )
             chapterMutex.withLock {
                 chapterData[index] = throwableToResource(t)
             }
