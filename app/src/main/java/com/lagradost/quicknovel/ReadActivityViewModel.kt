@@ -771,14 +771,19 @@ class ReadActivityViewModel : ViewModel() {
      * persisted by the book/file layer, so dropping distant rendered spans does not discard
      * downloaded chapters; they can be parsed again if the reader scrolls back.
      */
-    private fun pruneChapterCache(index: Int) {
-        if (index == Int.MIN_VALUE) return
+    @Synchronized
+    private fun pruneChapterCache() {
         chapterCachePruneJob?.cancel()
         chapterCachePruneJob = viewModelScope.launch(Dispatchers.IO) {
             chapterMutex.withLock {
+                // Read the latest index after acquiring the lock. A cancelled older prune
+                // may already have entered this block when the user scrolls again.
+                val activeIndex = currentIndex
+                if (activeIndex == Int.MIN_VALUE) return@withLock
+
                 val stale = ReaderChapterCachePolicy.indicesOutsideWindow(
                     chapterIndices = chapterData.keys,
-                    currentIndex = index,
+                    currentIndex = activeIndex,
                     preloadBefore = chapterPaddingBottom,
                     preloadAfter = chapterPaddingTop
                 )
@@ -1798,7 +1803,7 @@ class ReadActivityViewModel : ViewModel() {
         } finally {
             activeTtsChapterIndex = null
             currentTTSStatus = TTSHelper.TTSStatus.IsStopped
-            pruneChapterCache(currentIndex)
+            pruneChapterCache()
             TTSNotifications.notify(
                 book.title(),
                 "".toUiText(),
@@ -1861,7 +1866,7 @@ class ReadActivityViewModel : ViewModel() {
         desiredIndex = scrollIndex
         currentIndex = scrollIndex.index
         if (previousIndex != currentIndex) {
-            pruneChapterCache(currentIndex)
+            pruneChapterCache()
         }
 
         // the majority of the time is spent on setKey, and because this is called from onscroll
@@ -1930,7 +1935,7 @@ class ReadActivityViewModel : ViewModel() {
         desiredIndex = ScrollIndex(index, 0, 0)
         currentIndex = index
         desiredTTSIndex = ScrollIndex(index, 0, 0)
-        pruneChapterCache(index)
+        pruneChapterCache()
 
         // push the update
         updateReadArea(seekToDesired = true)
