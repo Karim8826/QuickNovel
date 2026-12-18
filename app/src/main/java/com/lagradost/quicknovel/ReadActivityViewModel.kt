@@ -689,7 +689,7 @@ class ReadActivityViewModel : ViewModel() {
     @Volatile private var chapterCachePruneJob: Job? = null
     @Volatile private var activeTtsChapterIndex: Int? = null
 
-    private val requested: MutableSet<Int> = Collections.synchronizedSet(HashSet())
+    private val requested: MutableSet<Int> = Collections.synchronizedSet(HashSet<Int>())
 
     private val loading: HashSet<Int> = hashSetOf()
     private val chapterData: HashMap<Int, Resource<LiveChapterData>?> = hashMapOf()
