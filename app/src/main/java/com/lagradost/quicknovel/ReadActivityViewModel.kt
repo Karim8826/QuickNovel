@@ -701,7 +701,7 @@ class ReadActivityViewModel : ViewModel() {
 
     /** lower padding for preloading current-chapterPaddingBottom*/
     private var initPaddingBottom = 1//these are to reduce loadings times
-    private var chapterPaddingBottom: Int = 1
+    @Volatile private var chapterPaddingBottom: Int = 1
 
     /** upper padding, for preloading current+chapterPaddingTop */
     private var initPaddingTop = 1
@@ -1914,6 +1914,11 @@ class ReadActivityViewModel : ViewModel() {
 
         // set loading
         _loadingStatus.postValue(Resource.Loading())
+
+        // Set the active reader window before loading. Each chapter load performs
+        // an out-of-window check in its finally block; setting this afterwards would
+        // incorrectly evict the destination chapter when seeking far from the old one.
+        currentIndex = index
 
         // load the chapters
         updateIndexAsync(index, notify = false, postLoading = true)
