@@ -686,7 +686,7 @@ class ReadActivityViewModel : ViewModel() {
 
     private val chapterMutex = Mutex()
     private val chapterExpandMutex = Mutex()
-    private var chapterCachePruneJob: Job? = null
+    @Volatile private var chapterCachePruneJob: Job? = null
     @Volatile private var activeTtsChapterIndex: Int? = null
 
     private val requested: MutableSet<Int> = ConcurrentHashMap.newKeySet()
