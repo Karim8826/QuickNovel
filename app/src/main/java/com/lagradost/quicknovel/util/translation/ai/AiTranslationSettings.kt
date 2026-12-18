@@ -68,7 +68,6 @@ object AiTranslationSettings {
         val preservedIndex = oldActive?.let(cleaned::indexOf)?.takeIf { it >= 0 }
         val nextIndex = preservedIndex ?: if (cleaned.isEmpty()) 0 else oldIndex.coerceIn(0, cleaned.lastIndex)
         val retained = cleaned.map(::keyFingerprint).toSet()
-        val oldStatus = getProviderKeyStatuses(context, provider)
         val editor = prefs.edit().putString(keyName, cleaned.joinToString("\n"))
             .putInt(activeName, nextIndex)
         // Drop status records for keys the user removed; keep state for retained keys.
