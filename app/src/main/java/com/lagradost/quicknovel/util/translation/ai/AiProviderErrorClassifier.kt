@@ -20,10 +20,10 @@ internal object AiProviderErrorClassifier {
             AiTranslationSettings.PROVIDER_COHERE -> Disposition.RATE_LIMITED
 
             AiTranslationSettings.PROVIDER_CLOUDFLARE -> when {
-                Regex("""["']?code["']?\\s*:\\s*3036""").containsMatchIn(body) ||
+                Regex("""["']?code["']?\s*:\s*3036""").containsMatchIn(body) ||
                     body.contains("daily free allocation") ||
                     body.contains("quota exhausted") -> Disposition.QUOTA_EXHAUSTED
-                Regex("""["']?code["']?\\s*:\\s*3040""").containsMatchIn(body) ||
+                Regex("""["']?code["']?\s*:\s*3040""").containsMatchIn(body) ||
                     body.contains("capacity temporarily exceeded") ||
                     body.contains("out of capacity") -> Disposition.CAPACITY_UNAVAILABLE
                 else -> Disposition.RATE_LIMITED
