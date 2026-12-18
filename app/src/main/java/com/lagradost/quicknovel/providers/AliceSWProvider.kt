@@ -621,11 +621,26 @@ object AliceSWProvider : MainAPI() {
         }
     }
 
-    private suspend fun loadWebsiteChapter(chapterId: String): String {
+    internal fun websiteAuthBootstrapScript(accessToken: String?): String {
+        if (accessToken.isNullOrBlank()) return ""
+        val tokenLiteral = JSONObject.quote(accessToken)
+        return """
+            if (localStorage.getItem("access_token") !== $tokenLiteral &&
+                sessionStorage.getItem("__quicknovel_alicesw_auth_bootstrap") !== "1") {
+                localStorage.setItem("access_token", $tokenLiteral);
+                sessionStorage.setItem("__quicknovel_alicesw_auth_bootstrap", "1");
+                window.location.reload();
+                return;
+            }
+        """.trimIndent()
+    }
+    private suspend fun loadWebsiteChapter(chapterId: String, accessToken: String? = null): String {
         val websiteUrl = "$mainUrl/read/$chapterId"
         Log.i("AliceSWProvider", "website_fallback_start chapterId=$chapterId")
+        val authBootstrap = websiteAuthBootstrapScript(accessToken)
         val script = """
             (function() {
+                $authBootstrap
                 var attempts = 0;
                 var previousText = "";
                 var stableCount = 0;
@@ -752,7 +767,7 @@ object AliceSWProvider : MainAPI() {
             val chapterId = websiteChapterId.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
                 ?: throw ErrorLoadingException("AliceSW denied the chapter API request (HTTP ${response.code}) and the website chapter ID was invalid.")
             return try {
-                loadWebsiteChapter(chapterId)
+                loadWebsiteChapter(chapterId, authenticatedHeaders["Authorization"]?.removePrefix("Bearer "))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (fallbackError: Exception) {
@@ -772,7 +787,7 @@ object AliceSWProvider : MainAPI() {
             throw ErrorLoadingException("AliceSW chapter API returned non-JSON content (HTTP ${response.code}).")
         }
         return data.string("content")?.takeIf { it.isNotBlank() }
-            ?: loadWebsiteChapter(websiteChapterId)
+            ?: loadWebsiteChapter(websiteChapterId, authenticatedHeaders["Authorization"]?.removePrefix("Bearer "))
 
     }
 }

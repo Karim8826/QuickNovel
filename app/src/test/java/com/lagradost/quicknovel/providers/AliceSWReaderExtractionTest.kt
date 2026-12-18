@@ -6,6 +6,15 @@ import org.junit.Test
 
 class AliceSWReaderExtractionTest {
     @Test
+    fun authenticatedWebsiteFallbackInjectsSavedAccessTokenBeforeReload() {
+        val script = AliceSWProvider.websiteAuthBootstrapScript("header.payload.signature")
+        assertTrue(script.contains("localStorage.setItem"))
+        assertTrue(script.contains("header.payload.signature"))
+        assertTrue(script.contains("window.location.reload()"))
+        assertEquals("", AliceSWProvider.websiteAuthBootstrapScript(null))
+    }
+
+    @Test
     fun guestPreviewLimitIsRecognizedExplicitly() {
         assertTrue(AliceSWProvider.isGuestLoginRequired(401, "GUEST_LOGIN_REQUIRED"))
         assertTrue(!AliceSWProvider.isGuestLoginRequired(401, "INVALID_TOKEN"))
