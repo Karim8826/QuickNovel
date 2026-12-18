@@ -603,7 +603,7 @@ class ReadActivityViewModel : ViewModel() {
 
     /** AI language preferences are per novel and never reuse the built-in translator's settings. */
     var aiFromLanguage: String
-        get() = getKey<String>("ai_translation_from", book.id.toString()) ?: AUTO_LANG
+        get() = getKey<String>("ai_translation_from", book.id.toString()) ?: MLSettings.AUTO_LANG
         set(value) = setKey("ai_translation_from", book.id.toString(), value)
 
     var aiToLanguage: String

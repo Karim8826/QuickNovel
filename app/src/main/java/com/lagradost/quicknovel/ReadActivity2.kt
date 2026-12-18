@@ -1406,9 +1406,9 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             binding.readAiTo.text = ReadActivityViewModel.MLSettings.fromShortToDisplay(viewModel.aiToLanguage)
             binding.readAiFrom.setOnClickListener {
                 val items = ReadActivityViewModel.MLSettings.mapOnlineList
-                showDialog(
+                this@ReadActivity2.showDialog(
                     items.map { (key, value) -> "${SubtitleHelper.getFlagFromIso(key) ?: "🌐"} $value" },
-                    items.map { it.first }.indexOf(viewModel.aiFromLanguage),
+                    items.map { it.first }.indexOf(viewModel.aiFromLanguage).coerceAtLeast(0),
                     getString(R.string.translate_from), false, {}
                 ) { index ->
                     viewModel.aiFromLanguage = items[index].first
@@ -1417,9 +1417,9 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             }
             binding.readAiTo.setOnClickListener {
                 val items = ReadActivityViewModel.MLSettings.mapList
-                showDialog(
+                this@ReadActivity2.showDialog(
                     items.map { (key, value) -> "${SubtitleHelper.getFlagFromIso(key) ?: "🌐"} $value" },
-                    items.map { it.first }.indexOf(viewModel.aiToLanguage),
+                    items.map { it.first }.indexOf(viewModel.aiToLanguage).coerceAtLeast(0),
                     getString(R.string.translate_to), false, {}
                 ) { index ->
                     viewModel.aiToLanguage = items[index].first
