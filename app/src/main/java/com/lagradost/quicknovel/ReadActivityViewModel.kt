@@ -1117,7 +1117,10 @@ class ReadActivityViewModel : ViewModel() {
         } finally {
             chapterMutex.withLock {
                 loading -= index
-                if (isOutsideActiveChapterWindows(index)) {
+                // Silent bulk loads are used while seeking to a distant chapter.
+                // Their destination window is committed after the batch completes, so
+                // do not compare those chapters against the previous visible position.
+                if (notify && isOutsideActiveChapterWindows(index)) {
                     chapterData.remove(index)
                     requested.remove(index)
                 }
@@ -1920,10 +1923,8 @@ class ReadActivityViewModel : ViewModel() {
         // set loading
         _loadingStatus.postValue(Resource.Loading())
 
-        // Set the active reader window before loading. Each chapter load performs
-        // an out-of-window check in its finally block; setting this afterwards would
-        // incorrectly evict the destination chapter when seeking far from the old one.
-        currentIndex = index
+        // Load the destination window as a silent batch. The new current index is
+        // committed below, after all destination chapters have finished loading.
 
         // load the chapters
         updateIndexAsync(index, notify = false, postLoading = true)
