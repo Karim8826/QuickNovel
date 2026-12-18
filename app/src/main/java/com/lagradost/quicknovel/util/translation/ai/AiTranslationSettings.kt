@@ -26,7 +26,6 @@ object AiTranslationSettings {
     const val COHERE_MODEL = "north-small-translate-1.0"
     const val GROQ_MODEL = "qwen/qwen3.8-27b"
     const val CLOUDFLARE_MODEL = "@cf/zai-org/glm-4.7-flash"
-    const val MAX_KEYS_PER_PROVIDER = 3
     const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
     private val supportedProviders = setOf(
@@ -61,9 +60,6 @@ object AiTranslationSettings {
     fun saveProviderKeys(context: Context, provider: String, keys: List<String>) {
         require(provider in supportedProviders)
         val cleaned = normalizeKeys(keys)
-        require(cleaned.size <= MAX_KEYS_PER_PROVIDER) {
-            "You can save at most $MAX_KEYS_PER_PROVIDER unique API keys for this model."
-        }
         val (keyName, activeName) = keyNames(provider)
         val prefs = preferences(context)
         val oldKeys = getProviderKeys(context, provider)
@@ -71,8 +67,44 @@ object AiTranslationSettings {
         val oldActive = oldKeys.getOrNull(oldIndex)
         val preservedIndex = oldActive?.let(cleaned::indexOf)?.takeIf { it >= 0 }
         val nextIndex = preservedIndex ?: if (cleaned.isEmpty()) 0 else oldIndex.coerceIn(0, cleaned.lastIndex)
-        prefs.edit().putString(keyName, cleaned.joinToString("\n"))
-            .putInt(activeName, nextIndex).apply()
+        val retained = cleaned.map(::keyFingerprint).toSet()
+        val oldStatus = getProviderKeyStatuses(context, provider)
+        val editor = prefs.edit().putString(keyName, cleaned.joinToString("\n"))
+            .putInt(activeName, nextIndex)
+        // Drop status records for keys the user removed; keep state for retained keys.
+        prefs.getString(statusPreferenceName(provider), "").orEmpty().lineSequence()
+            .filter { it.substringBefore('=') in retained }
+            .joinToString("\n").let { editor.putString(statusPreferenceName(provider), it) }
+        editor.apply()
+    }
+
+    private fun statusPreferenceName(provider: String) = "key_status_$provider"
+    private fun keyFingerprint(key: String): String {
+        val bytes = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    /** Statuses are encrypted alongside API keys; raw credentials are never used as identifiers. */
+    fun getProviderKeyStatuses(context: Context, provider: String): Map<String, String> {
+        val raw = preferences(context).getString(statusPreferenceName(provider), "").orEmpty()
+        return raw.lineSequence().mapNotNull { line ->
+            val split = line.indexOf('=')
+            if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
+        }.toMap()
+    }
+
+    fun getProviderKeyStatus(context: Context, provider: String, key: String): String =
+        getProviderKeyStatuses(context, provider)[keyFingerprint(key)] ?: "Not checked"
+
+    fun setProviderKeyStatus(context: Context, provider: String, key: String, status: String) {
+        require(provider in supportedProviders)
+        require(status in setOf("Active", "Quota exhausted", "Invalid key", "Access denied", "Not checked"))
+        val statuses = getProviderKeyStatuses(context, provider).toMutableMap()
+        statuses[keyFingerprint(key)] = status
+        preferences(context).edit().putString(
+            statusPreferenceName(provider),
+            statuses.entries.joinToString("\\n") { "${it.key}=${it.value}" }
+        ).apply()
     }
 
     // Backward-compatible accessors preserve existing Gemini and Cohere credentials.
