@@ -201,17 +201,16 @@ async def main():
 
     candidates = [
         book for book in books + found
-        if isinstance(book, dict) and book.get("id") and int(book.get("chapter_count") or 0) > 0
+        if isinstance(book, dict) and book.get("id") and int(book.get("chapter_count") or 0) >= 4
     ]
-    assert candidates, "catalogues contained no books with chapters"
-    multi_chapter_candidates = [
-        book for book in candidates if int(book.get("chapter_count") or 0) >= 3
-    ]
-    if multi_chapter_candidates:
-        candidates = multi_chapter_candidates
-    candidates.sort(key=lambda book: int(book.get("chapter_count") or 0))
+    assert candidates, "catalogues contained no books with at least four chapters"
+    # Prefer a reasonably sized multi-chapter book, but never a three-chapter preview.
+    bounded = [book for book in candidates if int(book.get("chapter_count") or 0) <= 200]
+    candidates = bounded or candidates
+    candidates.sort(key=lambda book: int(book.get("chapter_count") or 0), reverse=True)
     book = candidates[0]
     book_id = book["id"]
+    print(f"INFO selected regression book id={book_id} advertised_chapters={book.get('chapter_count')}")
 
     detail_payload = check("book detail endpoint", lambda: get_json(f"/api/v1/books/{book_id}"))
     detail = unwrap(detail_payload)
@@ -232,8 +231,8 @@ async def main():
             return 0
 
     chapters = sorted(chapters, key=chapter_order)
-    if int(book.get("chapter_count") or 0) >= 3:
-        assert len(chapters) >= 3, "multi-chapter book returned fewer than three catalogue entries"
+    print(f"INFO selected book chapter catalogue returned {len(chapters)} entries")
+    assert len(chapters) >= 4, "multi-chapter book returned fewer than four catalogue entries"
     first_three = chapters[:3]
     chapter = first_three[0]
     chapter_no = chapter.get("chapter_no") or chapter.get("chapter_number") or chapter.get("id")
