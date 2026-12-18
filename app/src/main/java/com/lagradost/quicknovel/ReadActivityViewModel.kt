@@ -104,6 +104,7 @@ import java.security.MessageDigest
 import java.util.BitSet
 import java.util.Locale
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty
 
@@ -685,13 +686,13 @@ class ReadActivityViewModel : ViewModel() {
     private val chapterMutex = Mutex()
     private val chapterExpandMutex = Mutex()
 
-    private val requested: HashSet<Int> = hashSetOf()
+    private val requested: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
     private val loading: HashSet<Int> = hashSetOf()
     private val chapterData: HashMap<Int, Resource<LiveChapterData>?> = hashMapOf()
     private val hasExpanded: HashSet<Int> = hashSetOf()
 
-    var currentIndex = Int.MIN_VALUE
+    @Volatile var currentIndex = Int.MIN_VALUE
         private set
 
 
@@ -701,7 +702,7 @@ class ReadActivityViewModel : ViewModel() {
 
     /** upper padding, for preloading current+chapterPaddingTop */
     private var initPaddingTop = 1
-    private var chapterPaddingTop: Int = 2
+    @Volatile private var chapterPaddingTop: Int = 2
 
     fun reloadChapter(index: Int) = ioSafe {
         hasExpanded.clear() // will unfuck the rest
@@ -729,6 +730,7 @@ class ReadActivityViewModel : ViewModel() {
         hasExpanded.clear() // will unfuck the rest
         chapterMutex.withLock {
             chapterData.clear()
+            requested.clear()
         }
         _loadingStatus.postValue(Resource.Loading())
         loadIndividualChapter(currentIndex, reload = false, notify = true, postLoading = true)
@@ -754,10 +756,34 @@ class ReadActivityViewModel : ViewModel() {
     private fun updateIndex(index: Int) {
         val range = (index - chapterPaddingBottom..index + chapterPaddingTop)
         val needToLoad = range.any { !requested.contains(it) }
-        if (needToLoad)
+        if (needToLoad) {
             ioSafe {
                 updateIndexAsync(index)
             }
+        }
+    }
+
+    /**
+     * Keep parsed chapter data close to the active reading window. Source chapter text is
+     * persisted by the book/file layer, so dropping distant rendered spans does not discard
+     * downloaded chapters; they can be parsed again if the reader scrolls back.
+     */
+    private fun pruneChapterCache(index: Int) = ioSafe {
+        if (index == Int.MIN_VALUE) return@ioSafe
+        chapterMutex.withLock {
+            val stale = ReaderChapterCachePolicy.indicesOutsideWindow(
+                chapterIndices = chapterData.keys,
+                currentIndex = index,
+                preloadBefore = chapterPaddingBottom,
+                preloadAfter = chapterPaddingTop
+            )
+            stale.forEach { chapterIndex ->
+                if (!loading.contains(chapterIndex)) {
+                    chapterData.remove(chapterIndex)
+                    requested.remove(chapterIndex)
+                }
+            }
+        }
     }
 
     fun onScroll(visibility: ScrollVisibilityIndex?) {
@@ -1072,6 +1098,18 @@ class ReadActivityViewModel : ViewModel() {
         } finally {
             chapterMutex.withLock {
                 loading -= index
+                if (
+                    currentIndex != Int.MIN_VALUE &&
+                    ReaderChapterCachePolicy.isOutsideWindow(
+                        chapterIndex = index,
+                        currentIndex = currentIndex,
+                        preloadBefore = chapterPaddingBottom,
+                        preloadAfter = chapterPaddingTop
+                    )
+                ) {
+                    chapterData.remove(index)
+                    requested.remove(index)
+                }
                 if (notify) notifyChapterUpdate(index)
             }
         }
@@ -1227,6 +1265,7 @@ class ReadActivityViewModel : ViewModel() {
             for (key in keys) {
                 if (key < lower || key > upper) {
                     chapterData.remove(key)
+                    requested.remove(key)
                 }
             }
 
@@ -1784,12 +1823,16 @@ class ReadActivityViewModel : ViewModel() {
     private var lastScrollMs: Long = 0
     private var scrollSaveJob: kotlinx.coroutines.Job? = null
     private fun changeIndex(scrollIndex: ScrollIndex, alsoTitle: Boolean = true) {
+        val previousIndex = currentIndex
         if (alsoTitle) {
             _chapterTile.postValue(chaptersTitlesInternal[scrollIndex.index])
         }
 
         desiredIndex = scrollIndex
         currentIndex = scrollIndex.index
+        if (previousIndex != currentIndex) {
+            pruneChapterCache(currentIndex)
+        }
 
         // the majority of the time is spent on setKey, and because this is called from onscroll
         // this fixes lag
@@ -1852,6 +1895,7 @@ class ReadActivityViewModel : ViewModel() {
         desiredIndex = ScrollIndex(index, 0, 0)
         currentIndex = index
         desiredTTSIndex = ScrollIndex(index, 0, 0)
+        pruneChapterCache(index)
 
         // push the update
         updateReadArea(seekToDesired = true)
