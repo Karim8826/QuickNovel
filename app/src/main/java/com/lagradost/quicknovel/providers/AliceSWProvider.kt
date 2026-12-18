@@ -1,6 +1,7 @@
 package com.lagradost.quicknovel.providers
 
 import android.util.Log
+import org.json.JSONObject
 import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.MainActivity
