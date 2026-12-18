@@ -723,11 +723,22 @@ object AliceSWProvider : MainAPI() {
         Log.i("AliceSWProvider", "chapter_request apiChapterId=$apiChapterId websiteChapterId=$websiteChapterId")
         var authenticatedHeaders = authHeaders()
         var response = try {
-            app.get(url, headers = authenticatedHeaders, timeout = 30)
+            app.get(url, headers = authenticatedHeaders, timeout = 20)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            throw ErrorLoadingException("Unable to reach AliceSW chapter API: ${e.message ?: "network error"}")
+            Log.w("AliceSWProvider", "chapter_api_network_failure chapterId=$apiChapterId message=${e.message}")
+            val chapterId = websiteChapterId.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
+                ?: throw ErrorLoadingException("Unable to reach AliceSW chapter API and the website chapter ID was invalid.")
+            return try {
+                loadWebsiteChapter(chapterId, authenticatedHeaders["Authorization"]?.removePrefix("Bearer "))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (fallbackError: Exception) {
+                throw ErrorLoadingException(
+                    "AliceSW chapter API request failed: ${e.message ?: "network error"}. Website fallback also failed: ${fallbackError.message ?: "unknown error"}"
+                )
+            }
         }
         // Refresh a rejected token once, then retry with Authorization intact.
         // Never retry as a guest: AliceSW requires login beyond its three-chapter preview.
