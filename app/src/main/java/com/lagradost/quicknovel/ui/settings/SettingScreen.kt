@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -489,30 +492,48 @@ object SettingScreen : SearchableSettings {
     var provider by remember { mutableStateOf(AiTranslationSettings.getProvider(context)) }
     var geminiKeys by remember { mutableStateOf(AiTranslationSettings.getKeys(context).joinToString("\n")) }
     var cohereKeys by remember { mutableStateOf(AiTranslationSettings.getCohereKeys(context).joinToString("\n")) }
+    var groqKeys by remember { mutableStateOf(AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_GROQ).joinToString("\n")) }
+    var cloudflareKeys by remember { mutableStateOf(AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_CLOUDFLARE).joinToString("\n")) }
+    var cloudflareAccountId by remember { mutableStateOf(AiTranslationSettings.getCloudflareAccountId(context)) }
     var validationError by remember { mutableStateOf("") }
     var showGuide by remember { mutableStateOf(false) }
 
+    fun reloadValues() {
+        provider = AiTranslationSettings.getProvider(context)
+        geminiKeys = AiTranslationSettings.getKeys(context).joinToString("\n")
+        cohereKeys = AiTranslationSettings.getCohereKeys(context).joinToString("\n")
+        groqKeys = AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_GROQ).joinToString("\n")
+        cloudflareKeys = AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_CLOUDFLARE).joinToString("\n")
+        cloudflareAccountId = AiTranslationSettings.getCloudflareAccountId(context)
+        validationError = ""
+        showGuide = false
+    }
+
     TextPreferenceWidget(
-        title = "AI Translation setup",
-        subtitle = "Manage providers and encrypted API keys on this device.",
+        title = "AI translation models",
+        subtitle = "Choose one model and manage its encrypted API credentials on this device.",
         icon = painterResource(R.drawable.extension_24px),
         onPreferenceClick = {
-            provider = AiTranslationSettings.getProvider(context)
-            geminiKeys = AiTranslationSettings.getKeys(context).joinToString("\n")
-            cohereKeys = AiTranslationSettings.getCohereKeys(context).joinToString("\n")
-            validationError = ""
+            reloadValues()
             showDialog = true
         }
     )
     if (showDialog) {
         AlertDialog(
+            modifier = Modifier.fillMaxWidth(0.94f),
             containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showDialog = false },
-            title = { Text("AI Translation") },
+            title = { Text("AI translation models") },
             text = {
-                Column {
-                    Text("Choose a provider. API keys are encrypted and stored locally.")
-                    Row {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text("Select exactly one AI model for chapter translation. Built-in translation is configured separately in the reader.")
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
                         TextButton(onClick = { provider = AiTranslationSettings.PROVIDER_GEMINI }) {
                             Text(if (provider == AiTranslationSettings.PROVIDER_GEMINI) "✓ Gemini" else "Gemini")
                         }
@@ -520,23 +541,84 @@ object SettingScreen : SearchableSettings {
                             Text(if (provider == AiTranslationSettings.PROVIDER_COHERE) "✓ Cohere" else "Cohere")
                         }
                     }
-                    if (provider == AiTranslationSettings.PROVIDER_GEMINI) {
-                        OutlinedTextField(
-                            value = geminiKeys, onValueChange = { geminiKeys = it; validationError = "" },
-                            label = { Text("Gemini API keys — one per line") },
-                            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
-                            visualTransformation = PasswordVisualTransformation()
-                        )
-                        Text("Create a key in Google AI Studio. Free-tier access depends on Google's project eligibility.")
-                    } else {
-                        OutlinedTextField(
-                            value = cohereKeys, onValueChange = { cohereKeys = it; validationError = "" },
-                            label = { Text("Cohere trial keys — one per line") },
-                            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
-                            visualTransformation = PasswordVisualTransformation()
-                        )
-                        Text("Cohere trial quota is limited. QuickNovel does not use paid fallback.")
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { provider = AiTranslationSettings.PROVIDER_GROQ }) {
+                            Text(if (provider == AiTranslationSettings.PROVIDER_GROQ) "✓ Groq" else "Groq")
+                        }
+                        TextButton(onClick = { provider = AiTranslationSettings.PROVIDER_CLOUDFLARE }) {
+                            Text(if (provider == AiTranslationSettings.PROVIDER_CLOUDFLARE) "✓ Cloudflare" else "Cloudflare")
+                        }
                     }
+                    Text(
+                        AiTranslationSettings.getModelDisplayName(provider),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        when (provider) {
+                            AiTranslationSettings.PROVIDER_GEMINI -> "Google AI Studio · Gemini 3.5 Flash-Lite"
+                            AiTranslationSettings.PROVIDER_COHERE -> "Cohere · North Small Translate 1.0"
+                            AiTranslationSettings.PROVIDER_GROQ -> "GroqCloud · Qwen 3.8 27B"
+                            else -> "Cloudflare Workers AI · GLM-4.7-Flash"
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    when (provider) {
+                        AiTranslationSettings.PROVIDER_GEMINI -> OutlinedTextField(
+                            value = geminiKeys,
+                            onValueChange = { geminiKeys = it; validationError = "" },
+                            label = { Text("Gemini API keys — one per line") },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2,
+                            maxLines = 4,
+                            visualTransformation = PasswordVisualTransformation()
+                        )
+                        AiTranslationSettings.PROVIDER_COHERE -> OutlinedTextField(
+                            value = cohereKeys,
+                            onValueChange = { cohereKeys = it; validationError = "" },
+                            label = { Text("Cohere trial keys — one per line") },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2,
+                            maxLines = 4,
+                            visualTransformation = PasswordVisualTransformation()
+                        )
+                        AiTranslationSettings.PROVIDER_GROQ -> OutlinedTextField(
+                            value = groqKeys,
+                            onValueChange = { groqKeys = it; validationError = "" },
+                            label = { Text("Groq API keys — one per line") },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2,
+                            maxLines = 4,
+                            visualTransformation = PasswordVisualTransformation()
+                        )
+                        else -> {
+                            OutlinedTextField(
+                                value = cloudflareAccountId,
+                                onValueChange = { cloudflareAccountId = it; validationError = "" },
+                                label = { Text("Cloudflare Account ID") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = cloudflareKeys,
+                                onValueChange = { cloudflareKeys = it; validationError = "" },
+                                label = { Text("Cloudflare API tokens — one per line") },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 2,
+                                maxLines = 4,
+                                visualTransformation = PasswordVisualTransformation()
+                            )
+                        }
+                    }
+                    Text(
+                        when (provider) {
+                            AiTranslationSettings.PROVIDER_GEMINI -> "Google's free-tier eligibility and limits depend on the account and project."
+                            AiTranslationSettings.PROVIDER_COHERE -> "Cohere trial usage is limited. Trial keys must be used within Cohere's trial terms."
+                            AiTranslationSettings.PROVIDER_GROQ -> "Groq free-plan requests and token throughput are limited by model. No paid fallback is used."
+                            else -> "Workers AI includes a daily free Neuron allocation. Requests stop when the free allowance or model capacity is exhausted."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     if (validationError.isNotBlank()) {
                         Text(validationError, color = MaterialTheme.colorScheme.error)
                     }
@@ -544,35 +626,60 @@ object SettingScreen : SearchableSettings {
                         Text(if (showGuide) "Hide setup guide" else "Step-by-step setup guide")
                     }
                     if (showGuide) {
-                        Text("1. Open the selected provider's official dashboard.\n2. Create an API key using its free trial.\n3. Paste the key above and save.\n4. Return to a chapter and enable AI translation.\n5. If the free quota is exhausted, wait for reset. No billing or paid fallback is enabled.")
+                        Text(
+                            when (provider) {
+                                AiTranslationSettings.PROVIDER_GEMINI ->
+                                    "1. Open Google AI Studio. 2. Create a Gemini API key on an eligible free-tier project. 3. Paste it above. 4. Save and select AI chapter translation in the reader."
+                                AiTranslationSettings.PROVIDER_COHERE ->
+                                    "1. Open the Cohere dashboard. 2. Create a trial API key. 3. Paste it above. 4. Save and select AI chapter translation in the reader."
+                                AiTranslationSettings.PROVIDER_GROQ ->
+                                    "1. Open GroqCloud Console. 2. Create an API key while using the Free plan. 3. Paste it above. 4. Save and select AI chapter translation in the reader."
+                                else ->
+                                    "1. Create a Cloudflare account on the Free plan. 2. Open AI → Workers AI → Use REST API. 3. Create a Workers AI token with Read and Edit permissions and copy your Account ID. 4. Paste both above. 5. Save and select AI chapter translation in the reader."
+                            }
+                        )
                     }
+                    Text(
+                        "QuickNovel never enables billing, buys credits, or falls back to paid models. A provider's free quota can still be exhausted; wait for its reset or choose another configured model.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val normalizedGemini = AiTranslationSettings.normalizeKeys(geminiKeys.lines())
-                    val normalizedCohere = AiTranslationSettings.normalizeKeys(cohereKeys.lines())
+                    val keySets = listOf(
+                        AiTranslationSettings.PROVIDER_GEMINI to AiTranslationSettings.normalizeKeys(geminiKeys.lines()),
+                        AiTranslationSettings.PROVIDER_COHERE to AiTranslationSettings.normalizeKeys(cohereKeys.lines()),
+                        AiTranslationSettings.PROVIDER_GROQ to AiTranslationSettings.normalizeKeys(groqKeys.lines()),
+                        AiTranslationSettings.PROVIDER_CLOUDFLARE to AiTranslationSettings.normalizeKeys(cloudflareKeys.lines())
+                    )
+                    val tooMany = keySets.firstOrNull { it.second.size > AiTranslationSettings.MAX_KEYS_PER_PROVIDER }
                     when {
-                        normalizedGemini.size > AiTranslationSettings.MAX_KEYS_PER_PROVIDER ->
-                            validationError = "Gemini: enter at most 3 unique keys. Remove the extra entries before saving."
-                        normalizedCohere.size > AiTranslationSettings.MAX_KEYS_PER_PROVIDER ->
-                            validationError = "Cohere: enter at most 3 unique keys. Remove the extra entries before saving."
+                        tooMany != null -> validationError =
+                            "${AiTranslationSettings.getProviderDisplayName(tooMany.first)}: enter at most 3 unique keys."
+                        provider == AiTranslationSettings.PROVIDER_CLOUDFLARE && cloudflareAccountId.isBlank() ->
+                            validationError = "Enter the Cloudflare Account ID as well as an API token."
+                        provider == AiTranslationSettings.PROVIDER_CLOUDFLARE && !cloudflareAccountId.matches(Regex("[a-fA-F0-9]{32}")) ->
+                            validationError = "The Cloudflare Account ID should be 32 hexadecimal characters."
                         else -> {
                             runCatching {
-                                AiTranslationSettings.saveKeys(context, normalizedGemini)
-                                AiTranslationSettings.saveCohereKeys(context, normalizedCohere)
+                                keySets.forEach { (keyProvider, keys) ->
+                                    AiTranslationSettings.saveProviderKeys(context, keyProvider, keys)
+                                }
+                                AiTranslationSettings.saveCloudflareAccountId(context, cloudflareAccountId)
                                 AiTranslationSettings.setProvider(context, provider)
                             }.onSuccess {
                                 showDialog = false
-                                showToast("AI Translation settings saved.")
+                                showToast("AI translation model settings saved.")
                             }.onFailure {
-                                validationError = it.message ?: "Could not save AI Translation settings."
+                                validationError = it.message ?: "Could not save AI translation settings."
                             }
                         }
                     }
                 }) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Cancel") } },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
         )
     }
 }
