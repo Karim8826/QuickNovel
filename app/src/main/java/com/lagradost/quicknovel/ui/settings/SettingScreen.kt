@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -496,6 +497,9 @@ object SettingScreen : SearchableSettings {
     var activeKeyIndex by remember(provider) {
         mutableStateOf(AiTranslationSettings.getActiveProviderKeyIndex(context, provider))
     }
+    var autoKeyRotation by remember(provider) {
+        mutableStateOf(AiTranslationSettings.isAutomaticKeyRotationEnabled(context, provider))
+    }
     var geminiKeys by remember { mutableStateOf(AiTranslationSettings.getKeys(context).joinToString("\n")) }
     var cohereKeys by remember { mutableStateOf(AiTranslationSettings.getCohereKeys(context).joinToString("\n")) }
     var groqKeys by remember { mutableStateOf(AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_GROQ).joinToString("\n")) }
@@ -507,6 +511,7 @@ object SettingScreen : SearchableSettings {
     fun reloadValues() {
         provider = AiTranslationSettings.getProvider(context)
         activeKeyIndex = AiTranslationSettings.getActiveProviderKeyIndex(context, provider)
+        autoKeyRotation = AiTranslationSettings.isAutomaticKeyRotationEnabled(context, provider)
         geminiKeys = AiTranslationSettings.getKeys(context).joinToString("\n")
         cohereKeys = AiTranslationSettings.getCohereKeys(context).joinToString("\n")
         groqKeys = AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_GROQ).joinToString("\n")
@@ -707,6 +712,42 @@ object SettingScreen : SearchableSettings {
                         Text("Add keys on separate lines. Remove a key by deleting its line. There is no app-imposed key count limit.",
                             style = MaterialTheme.typography.bodySmall)
                     }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Automatic key rotation", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (autoKeyRotation)
+                                    "When enabled, QuickNovel may move to another saved key for this same model after a quota-exhausted or invalid-key response."
+                                else
+                                    "Manual mode: QuickNovel will keep using the key you selected and will not switch keys automatically.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = autoKeyRotation,
+                            onCheckedChange = { enabled ->
+                                AiTranslationSettings.setAutomaticKeyRotationEnabled(context, provider, enabled)
+                                autoKeyRotation = enabled
+                            }
+                        )
+                    }
+                    Text(
+                        when (provider) {
+                            AiTranslationSettings.PROVIDER_GEMINI ->
+                                "Important: keys from the same Google project share quota. Rotation only helps when keys belong to independently eligible projects."
+                            AiTranslationSettings.PROVIDER_COHERE ->
+                                "Important: keys belonging to the same Cohere organisation can share account limits. Rotation cannot bypass those shared limits."
+                            AiTranslationSettings.PROVIDER_GROQ ->
+                                "Important: Groq limits are organisation-level. Switching keys within the same organisation does not create extra quota."
+                            else ->
+                                "Important: Workers AI allowance is tied to the Cloudflare account, not each API token. Rotating tokens cannot increase the account allowance."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(
                         when (provider) {
                             AiTranslationSettings.PROVIDER_GROQ -> "Free-plan limits apply, but this model is Preview and can change. Do not use it if your Groq account is configured for paid usage and you have not checked its pricing."
