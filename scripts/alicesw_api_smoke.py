@@ -224,14 +224,21 @@ async def main():
     assert chapters, "chapter catalogue returned no chapters"
 
     def chapter_order(item):
-        raw = item.get("chapter_no") or item.get("chapter_number") or item.get("id")
+        # chapter_no is the API identifier, not necessarily the display order.
+        raw = item.get("chapter_number") or item.get("display_number") or item.get("order")
+        if raw is None:
+            raw = item.get("chapter_no") or item.get("id")
         try:
-            return int(raw)
+            return int(str(raw).strip())
         except (TypeError, ValueError):
             return 0
 
     chapters = sorted(chapters, key=chapter_order)
-    print(f"INFO selected book chapter catalogue returned {len(chapters)} entries")
+    sample = [
+        (item.get("chapter_number"), item.get("display_number"), item.get("chapter_no"), item.get("id"))
+        for item in chapters[:5]
+    ]
+    print(f"INFO selected book chapter catalogue returned {len(chapters)} entries; order sample={sample}")
     assert len(chapters) >= 4, "multi-chapter book returned fewer than four catalogue entries"
     first_three = chapters[:3]
     chapter = first_three[0]
