@@ -452,47 +452,13 @@ class AiTranslationManager(context: Context) {
         return diagnostic.take(900)
     }
 
-    private fun extractOutputText(response: String, provider: String): String {
-        val root = DataStore.mapper.readTree(response)
-        val providerName = AiTranslationSettings.getProviderDisplayName(provider)
-        if (provider == AiTranslationSettings.PROVIDER_COHERE) {
-            val finishReason = root.path("finish_reason").asText("")
-            if (finishReason != "COMPLETE") {
-                throw IllegalStateException(
-                    if (finishReason == "MAX_TOKENS") "Cohere stopped before completing the response (output token limit). Retry with a smaller batch."
-                    else "Cohere returned an incomplete response${finishReason.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""}."
-                )
-            }
-            val content = root.path("message").path("content")
-            if (content.isArray) {
-                val text = content.mapNotNull { it.path("text").asText("").takeIf { value -> value.isNotBlank() } }
-                    .joinToString("\n")
-                if (text.isNotBlank()) return text
-            }
-            throw IllegalStateException("Cohere returned no text content.")
-        }
-        if (provider == AiTranslationSettings.PROVIDER_GEMINI) {
-            val status = root.path("status").asText("")
-            if (status.isNotBlank() && status != "completed") {
-                throw IllegalStateException("Gemini returned an incomplete response ($status). Retry this batch.")
-            }
-            val direct = root.path("output_text").asText("")
-            if (direct.isNotBlank()) return direct
-            val output = StringBuilder()
-            val steps = root.path("steps")
-            if (steps.isArray) steps.forEach { step ->
-                if (step.path("type").asText() == "model_output") {
-                    val content = step.path("content")
-                    if (content.isArray) content.forEach { part ->
-                        if (part.path("type").asText() == "text") output.append(part.path("text").asText(""))
-                    }
-                }
-            }
-            if (output.isNotBlank()) return output.toString()
-            throw IllegalStateException("Gemini returned no text output.")
-        }
-
-        return AiTranslationResponseParser.parseOpenAiCompatible(response, providerName)
+    private fun extractOutputText(response: String, provider: String): String = when (provider) {
+        AiTranslationSettings.PROVIDER_COHERE -> AiTranslationResponseParser.parseCohere(response)
+        AiTranslationSettings.PROVIDER_GEMINI -> AiTranslationResponseParser.parseGemini(response)
+        else -> AiTranslationResponseParser.parseOpenAiCompatible(
+            response,
+            AiTranslationSettings.getProviderDisplayName(provider)
+        )
     }
 
     private fun parseTranslations(raw: String, expectedIds: List<Int>): Map<Int, String> {
