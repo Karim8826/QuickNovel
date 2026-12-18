@@ -375,7 +375,7 @@ class AiTranslationManager(context: Context) {
                         )
                         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                         val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        if (status == 401 || status == 403 && isCloudflare) {
+                        if (status == 401 || status == 403) {
                             throw AiAuthenticationException(formatProviderError(providerName, status, responseText))
                         }
                         if (status == 429) throw AiQuotaExceededException(
