@@ -23,7 +23,7 @@ object QuickNovelDiagnostics {
 
     fun initialize(context: Context) {
         logFile = File(context.applicationContext.filesDir, FILE_NAME)
-        event("diagnostics_initialized", "version=${android.os.Build.VERSION.SDK_INT}")
+        event("diagnostics_initialized", "sdk=${android.os.Build.VERSION.SDK_INT}")
     }
 
     fun event(operation: String, details: String) {
