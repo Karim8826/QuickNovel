@@ -102,7 +102,7 @@ object AiTranslationSettings {
         statuses[keyFingerprint(key)] = status
         preferences(context).edit().putString(
             statusPreferenceName(provider),
-            statuses.entries.joinToString("\\n") { "${it.key}=${it.value}" }
+            statuses.entries.joinToString("\n") { "${it.key}=${it.value}" }
         ).apply()
     }
 
