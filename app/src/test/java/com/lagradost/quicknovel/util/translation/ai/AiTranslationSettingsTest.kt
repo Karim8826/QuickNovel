@@ -41,8 +41,9 @@ class AiTranslationSettingsTest {
     }
 
     @Test
-    fun apiKeyPoolLimitIsExplicitAndBounded() {
-        assertEquals(3, AiTranslationSettings.MAX_KEYS_PER_PROVIDER)
+    fun normalizeKeysDoesNotImposeAnArtificialKeyCountLimit() {
+        val manyKeys = (1..1000).map { "key-$it" }
+        assertEquals(1000, AiTranslationSettings.normalizeKeys(manyKeys).size)
     }
 
 }
