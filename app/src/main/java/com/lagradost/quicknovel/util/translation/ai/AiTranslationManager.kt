@@ -377,17 +377,25 @@ class AiTranslationManager(context: Context) {
                         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                         val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                         if (status == 401 || status == 403) {
+                            AiTranslationSettings.setProviderKeyStatus(
+                                appContext, provider, selectedKey,
+                                if (status == 401) "Invalid key" else "Access denied"
+                            )
                             throw AiAuthenticationException(formatProviderError(providerName, status, responseText))
                         }
-                        if (status == 429) throw AiQuotaExceededException(
+                        if (status == 429) {
+                            AiTranslationSettings.setProviderKeyStatus(appContext, provider, selectedKey, "Quota exhausted")
+                            throw AiQuotaExceededException(
                             "$providerName free-tier limit or temporary capacity is exhausted. Check the provider dashboard and retry after its quota resets. QuickNovel never uses paid fallback or rotates keys to bypass quota limits."
-                        )
+                            )
+                        }
                         if (status !in 200..299) {
                             if (status == 408 || status == 425 || status >= 500) {
                                 throw RetryableAiException("$providerName temporary server error ($status).")
                             }
                             throw IllegalStateException(formatProviderError(providerName, status, responseText))
                         }
+                        AiTranslationSettings.setProviderKeyStatus(appContext, provider, selectedKey, "Active")
                         extractOutputText(responseText, provider)
                     } finally {
                         connection.disconnect()
