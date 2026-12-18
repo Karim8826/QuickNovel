@@ -639,6 +639,7 @@ object AliceSWProvider : MainAPI() {
         val websiteUrl = "$mainUrl/read/$chapterId"
         Log.i("AliceSWProvider", "website_fallback_start chapterId=$chapterId")
         val authBootstrap = websiteAuthBootstrapScript(accessToken)
+        val authCleanup = if (accessToken.isNullOrBlank()) "" else """localStorage.removeItem("access_token");"""
         val script = """
             (function() {
                 $authBootstrap
@@ -679,11 +680,13 @@ object AliceSWProvider : MainAPI() {
                     if (text.length >= 100 && stableCount >= 2) {
                         finished = true;
                         clearInterval(timer);
+                        $authCleanup
                         NativeAndroid.onElementFound(target.outerHTML);
                     } else if (attempts >= 60) {
                         finished = true;
                         clearInterval(timer);
                         var title = document.title || "";
+                        $authCleanup
                         NativeAndroid.onElementError(
                             "AliceSW reader did not expose stable chapter content within 30 seconds (title: " + title + ")."
                         );
