@@ -550,6 +550,17 @@ object AliceSWProvider : MainAPI() {
      */
     internal fun isGuestLoginRequired(httpCode: Int, errorCode: String): Boolean =
         httpCode == 401 && errorCode.contains("GUEST_LOGIN_REQUIRED", ignoreCase = true)
+    internal fun shouldTryWebsiteFallback(
+        httpCode: Int,
+        authenticated: Boolean,
+        loginRequired: Boolean,
+        cannotRead: Boolean,
+        hasContent: Boolean
+    ): Boolean {
+        if (httpCode == 403) return true
+        if (authenticated && (httpCode == 401 || loginRequired || cannotRead)) return true
+        return httpCode in 200..299 && !hasContent
+    }
     internal fun isWebsiteAccessGate(text: String): Boolean {
         val normalized = text.lowercase()
         return listOf(
@@ -710,7 +721,7 @@ object AliceSWProvider : MainAPI() {
         val websiteChapterId = Regex("[?&]website_chapter_id=([^&]+)")
             .find(url)?.groupValues?.get(1) ?: apiChapterId
         Log.i("AliceSWProvider", "chapter_request apiChapterId=$apiChapterId websiteChapterId=$websiteChapterId")
-        val authenticatedHeaders = authHeaders()
+        var authenticatedHeaders = authHeaders()
         var response = try {
             app.get(url, headers = authenticatedHeaders, timeout = 30)
         } catch (cancelled: CancellationException) {
@@ -725,9 +736,10 @@ object AliceSWProvider : MainAPI() {
             val refreshedToken = context?.let { AliceSWAuth.refresh(it) }
             if (!refreshedToken.isNullOrBlank()) {
                 Log.i("AliceSWProvider", "chapter_token_refresh_retry chapterId=$apiChapterId")
+                authenticatedHeaders = authenticatedHeaders + ("Authorization" to "Bearer $refreshedToken")
                 response = app.get(
                     url,
-                    headers = authenticatedHeaders + ("Authorization" to "Bearer $refreshedToken"),
+                    headers = authenticatedHeaders,
                     timeout = 20
                 )
             } else {
@@ -754,33 +766,58 @@ object AliceSWProvider : MainAPI() {
         if (paid) {
             return "<p>🔒 This AliceSW chapter is locked or paid. Unlock it on AliceSW before reading it here.</p>"
         }
-        if (loginRequired || isGuestLoginRequired(response.code, errorCode)) {
-            val detail = if (authenticatedHeaders.containsKey("Authorization")) {
-                "AliceSW rejected the signed-in session for this chapter. Refresh your AliceSW login in Settings and try again."
-            } else {
-                "This AliceSW chapter is beyond the three-chapter guest preview. Sign in to AliceSW in QuickNovel Settings to read it."
-            }
-            throw ErrorLoadingException(detail)
+        val hasAuthorization = !authenticatedHeaders["Authorization"].isNullOrBlank()
+        val chapterContent = data?.string("content")?.takeIf { it.isNotBlank() }
+        val paid = cannotRead &&
+            data?.field("unlock_price", "price")?.takeIf { it.isNumber }?.asDouble()?.let { it > 0 } == true
+
+        // A paid lock is authoritative. Never try to bypass an actual paid/unlocked state.
+        if (paid) {
+            return "<p>🔒 This AliceSW chapter is locked or paid. Unlock it on AliceSW before reading it here.</p>"
         }
-        // Do not retry a successful-but-empty authenticated response as a guest.
-        if (response.isSuccessful && data?.string("content").isNullOrBlank()) {
+
+        // An unauthenticated 401 is the site guest-preview gate. With a saved token,
+        // give the browser reader a chance using the latest token before rejecting it.
+        if ((loginRequired || isGuestLoginRequired(response.code, errorCode)) && !hasAuthorization) {
+            throw ErrorLoadingException(
+                "This AliceSW chapter is beyond the three-chapter guest preview. Sign in to AliceSW in QuickNovel Settings to read it."
+            )
+        }
+        if (cannotRead && !hasAuthorization) {
+            return "<p>🔒 AliceSW requires an account to read this chapter. Sign in on AliceSW first. Guest access is limited to the first three chapters per book.</p>"
+        }
+
+        if (response.isSuccessful && chapterContent == null) {
             Log.w("AliceSWProvider", "chapter_api_success_empty_content chapterId=$apiChapterId")
         }
-        if (!response.isSuccessful && response.code in setOf(401, 403)) {
+
+        val shouldFallback = shouldTryWebsiteFallback(
+            httpCode = response.code,
+            authenticated = hasAuthorization,
+            loginRequired = loginRequired,
+            cannotRead = cannotRead,
+            hasContent = chapterContent != null
+        )
+        if (shouldFallback) {
             val chapterId = websiteChapterId.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
-                ?: throw ErrorLoadingException("AliceSW denied the chapter API request (HTTP ${response.code}) and the website chapter ID was invalid.")
+                ?: throw ErrorLoadingException("AliceSW chapter API returned HTTP ${response.code}, but the website chapter ID was invalid.")
             return try {
                 loadWebsiteChapter(chapterId, authenticatedHeaders["Authorization"]?.removePrefix("Bearer "))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (fallbackError: Exception) {
+                val authHint = if (hasAuthorization) " Check that your AliceSW session is still valid." else ""
                 throw ErrorLoadingException(
-                    "AliceSW chapter API returned HTTP ${response.code} and website fallback failed: ${fallbackError.message ?: "unknown error"}"
+                    "AliceSW chapter API returned HTTP ${response.code} and website fallback failed: ${fallbackError.message ?: "unknown error"}.$authHint"
                 )
             }
         }
+
         if (loginRequired || cannotRead) {
-            return "<p>🔒 AliceSW requires an account to read this chapter. Sign in on AliceSW first. Guest access is limited to the first three chapters per book.</p>"
+            throw ErrorLoadingException(
+                if (hasAuthorization) "AliceSW rejected your saved login for this chapter. Sign in again in QuickNovel Settings."
+                else "This AliceSW chapter requires an account. Sign in in QuickNovel Settings."
+            )
         }
         if (!response.isSuccessful) {
             val detail = serverMessage.ifBlank { responseText.replace(Regex("<[^>]*>"), " ").trim().take(180) }
@@ -789,8 +826,7 @@ object AliceSWProvider : MainAPI() {
         if (root == null || data == null) {
             throw ErrorLoadingException("AliceSW chapter API returned non-JSON content (HTTP ${response.code}).")
         }
-        return data.string("content")?.takeIf { it.isNotBlank() }
-            ?: loadWebsiteChapter(websiteChapterId, authenticatedHeaders["Authorization"]?.removePrefix("Bearer "))
+        return chapterContent ?: throw ErrorLoadingException("AliceSW returned an empty chapter without a usable website fallback.")
 
     }
 }

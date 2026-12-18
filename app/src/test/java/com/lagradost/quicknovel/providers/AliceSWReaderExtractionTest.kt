@@ -74,4 +74,28 @@ class AliceSWReaderExtractionTest {
             "<html><body><main><div id=\"__next\"></div></main></body></html>"
         )
     }
+    @Test
+    fun authenticated401UsesWebsiteFallbackWithCurrentSession() {
+        assertTrue(AliceSWProvider.shouldTryWebsiteFallback(401, true, true, false, false))
+    }
+
+    @Test
+    fun unauthenticated401RemainsAGuestLoginError() {
+        assertTrue(!AliceSWProvider.shouldTryWebsiteFallback(401, false, true, false, false))
+    }
+
+    @Test
+    fun authenticatedCannotReadResponseUsesWebsiteFallback() {
+        assertTrue(AliceSWProvider.shouldTryWebsiteFallback(200, true, false, true, false))
+    }
+
+    @Test
+    fun emptySuccessfulApiResponseUsesWebsiteFallback() {
+        assertTrue(AliceSWProvider.shouldTryWebsiteFallback(200, false, false, false, false))
+    }
+
+    @Test
+    fun readerTicketForbiddenResponseUsesWebsiteFallback() {
+        assertTrue(AliceSWProvider.shouldTryWebsiteFallback(403, false, false, false, false))
+    }
 }

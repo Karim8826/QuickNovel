@@ -267,7 +267,28 @@ async def main():
         else:
             assert chapter_data.get("content"), "chapter response has no content"
 
-    print(f"PASS AliceSW live smoke suite (book id {book_id}, {len(chapters)} chapters returned)")
+    assert len(chapters) >= 4, "selected regression book did not return a fourth chapter"
+    fourth = chapters[3]
+    fourth_no = fourth.get("chapter_no") or fourth.get("chapter_number") or fourth.get("id")
+    assert fourth_no is not None, "fourth chapter has no API identifier"
+    try:
+        fourth_payload = get_json(f"/api/v1/chapters/{fourth_no}")
+        fourth_data = unwrap(fourth_payload)
+        assert isinstance(fourth_data, dict), "fourth chapter response is not an object"
+        if fourth_data.get("can_read") is False:
+            print("PASS fourth chapter access-control response")
+        else:
+            assert fourth_data.get("content"), "fourth chapter returned neither content nor an access-control flag"
+            print("PASS fourth chapter API content")
+    except RuntimeError as error:
+        message = str(error)
+        guest_gate = "GUEST_LOGIN_REQUIRED" in message or "UNAUTH" in message or "LOGIN" in message
+        browser_gate = "READER_TICKET_REQUIRED" in message
+        if not (guest_gate or browser_gate):
+            raise
+        print("PASS fourth chapter reports an authenticated-reader gate")
+
+    print(f"PASS AliceSW live smoke suite (book id {book_id}, {len(chapters)} chapters returned; chapter 4 checked)")
 
 
 if __name__ == "__main__":
