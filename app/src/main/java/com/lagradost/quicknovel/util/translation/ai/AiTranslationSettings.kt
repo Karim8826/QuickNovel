@@ -17,6 +17,7 @@ object AiTranslationSettings {
     private const val ACTIVE_CLOUDFLARE_KEY = "active_cloudflare_key"
     private const val CLOUDFLARE_ACCOUNT_ID = "cloudflare_account_id"
     private const val PROVIDER = "provider"
+    private const val AUTO_ROTATION_PREFIX = "auto_key_rotation_"
 
     const val PROVIDER_GEMINI = "gemini"
     const val PROVIDER_COHERE = "cohere"
@@ -123,6 +124,17 @@ object AiTranslationSettings {
         val (_, activeName) = keyNames(provider)
         val keys = getProviderKeys(context, provider)
         return if (keys.isEmpty()) 0 else preferences(context).getInt(activeName, 0).coerceIn(keys.indices)
+    }
+
+    /** Automatic same-provider key failover is opt-in and stored per model provider. */
+    fun isAutomaticKeyRotationEnabled(context: Context, provider: String): Boolean {
+        require(provider in supportedProviders)
+        return preferences(context).getBoolean(AUTO_ROTATION_PREFIX + provider, false)
+    }
+
+    fun setAutomaticKeyRotationEnabled(context: Context, provider: String, enabled: Boolean) {
+        require(provider in supportedProviders)
+        preferences(context).edit().putBoolean(AUTO_ROTATION_PREFIX + provider, enabled).apply()
     }
 
     fun setActiveProviderKeyIndex(context: Context, provider: String, index: Int) {
