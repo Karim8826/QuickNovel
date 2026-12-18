@@ -16,7 +16,7 @@ class ReaderChapterCachePolicyTest {
     @Test
     fun evictsOnlyChaptersOutsideConfiguredWindow() {
         assertEquals(
-            listOf(2, 8, 9),
+            listOf(2, 3, 8, 9),
             ReaderChapterCachePolicy.indicesOutsideWindow(
                 chapterIndices = listOf(2, 3, 4, 5, 6, 7, 8, 9),
                 currentIndex = 5,
