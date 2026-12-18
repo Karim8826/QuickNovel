@@ -436,6 +436,12 @@ class AiTranslationManager(context: Context) {
                     "provider=$provider model=$model attempt=${attempt + 1}",
                     quota
                 )
+                // Automatic rotation is opt-in. Manual mode keeps the user's selected key
+                // and reports the failure without silently changing credentials.
+                val autoRotation = AiTranslationSettings.isAutomaticKeyRotationEnabled(appContext, provider)
+                if (!AiKeyRotationPolicy.shouldRotate(autoRotation, AiKeyRotationPolicy.Trigger.QUOTA_EXHAUSTED)) {
+                    throw quota
+                }
                 // Try each saved key for this same model at most once; never use paid fallback.
                 val tried = attemptedKeys + selectedKey
                 val nextKey = AiTranslationSettings.nextProviderKey(appContext, provider, tried)
@@ -448,8 +454,12 @@ class AiTranslationManager(context: Context) {
                     "provider=$provider model=$model attempt=${attempt + 1}",
                     authentication
                 )
-                // Only an authentication rejection triggers same-provider key failover.
-                // Quota/rate-limit responses are never used to rotate around provider limits.
+                // Authentication rejection can indicate one invalid credential. Rotate only
+                // when the user has explicitly enabled automatic rotation for this provider.
+                val autoRotation = AiTranslationSettings.isAutomaticKeyRotationEnabled(appContext, provider)
+                if (!AiKeyRotationPolicy.shouldRotate(autoRotation, AiKeyRotationPolicy.Trigger.AUTHENTICATION_REJECTED)) {
+                    throw authentication
+                }
                 val tried = attemptedKeys + selectedKey
                 val nextKey = AiTranslationSettings.nextProviderKey(appContext, provider, tried)
                 if (nextKey != null) return request(nextKey, model, prompt, provider, tried)
