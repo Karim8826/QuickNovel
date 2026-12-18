@@ -237,7 +237,7 @@ object SettingScreen : SearchableSettings {
                 title = "AI Translation",
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.CustomPreference(
-                        title = "AI providers & API keys",
+                        title = "AI models & API keys",
                         content = { AiTranslationSettingsPreference() }
                     )
                 )

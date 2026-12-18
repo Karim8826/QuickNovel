@@ -1369,16 +1369,19 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 }
             }
 
-            binding.readOnlineTranslationSwitch.isChecked =
-                viewModel.currentAgent != TranslatorAgents.OFFLINE && !viewModel.aiTranslationEnabled
+            binding.readOnlineTranslationSwitch.isChecked = viewModel.currentAgent != TranslatorAgents.OFFLINE
+            binding.readAiTranslationSwitch.isChecked = viewModel.aiTranslationEnabled
+
+            fun updateTranslationModeControls(aiEnabled: Boolean) {
+                val nativeVisibility = if (aiEnabled) View.GONE else View.VISIBLE
+                binding.readNativeLanguageRow.visibility = nativeVisibility
+                binding.readOnlineTranslationSwitch.visibility = nativeVisibility
+            }
+            updateTranslationModeControls(viewModel.aiTranslationEnabled)
+
             binding.readOnlineTranslationSwitch.setOnCheckedChangeListener { _, isChecked ->
-                if (isChecked && viewModel.aiTranslationEnabled) {
-                    viewModel.aiTranslationEnabled = false
-                    binding.readAiTranslationSwitch.isChecked = false
-                }
                 viewModel.mlTranslationAgent = if (isChecked) TranslatorAgents.ONLINE.name
                 else TranslatorAgents.OFFLINE.name
-
                 // Native translation keeps its own source/target language settings.
                 if (!isChecked && viewModel.mlFromLanguage == AUTO_LANG) {
                     viewModel.mlFromLanguage = "en"
@@ -1386,19 +1389,15 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 }
             }
 
-            binding.readAiTranslationSwitch.isChecked = viewModel.aiTranslationEnabled
             binding.readAiTranslationSwitch.setOnCheckedChangeListener { _, isChecked ->
                 if (isChecked && !AiTranslationSettings.hasActiveProviderKey(this@ReadActivity2)) {
                     viewModel.aiTranslationEnabled = false
                     binding.readAiTranslationSwitch.isChecked = false
+                    updateTranslationModeControls(false)
                     showAiTranslationSettings()
                 } else {
                     viewModel.aiTranslationEnabled = isChecked
-                    if (isChecked) {
-                        // Selecting AI explicitly disables the native online mode.
-                        binding.readOnlineTranslationSwitch.isChecked = false
-                        viewModel.mlTranslationAgent = TranslatorAgents.OFFLINE.name
-                    }
+                    updateTranslationModeControls(isChecked)
                 }
             }
 

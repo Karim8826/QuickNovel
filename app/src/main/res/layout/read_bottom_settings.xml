@@ -142,6 +142,7 @@
                     android:alpha="0.75" />
 
                 <LinearLayout
+                    android:id="@+id/read_native_language_row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="15dp"
@@ -172,14 +173,6 @@
                         app:icon="@drawable/fiber_new_24px"
                         tools:text="Spanish" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/read_apply_translation"
-                        style="@style/WhiteButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/sort_apply"
-                        app:icon="@drawable/translate_24px" />
                 </LinearLayout>
 
                 <com.google.android.material.checkbox.MaterialCheckBox
@@ -249,6 +242,14 @@
                     android:layout_width="match_parent"
                     android:layout_marginTop="6dp"
                     android:text="@string/ai_translation_setup"
+                    app:icon="@drawable/translate_24px" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/read_apply_translation"
+                    style="@style/WhiteButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/sort_apply"
                     app:icon="@drawable/translate_24px" />
             </LinearLayout>
 
