@@ -17,7 +17,14 @@ internal object AiProviderErrorClassifier {
     fun classify429(provider: String, responseBody: String, remainingRequests: String? = null): Disposition {
         val body = responseBody.lowercase()
         return when (provider) {
-            AiTranslationSettings.PROVIDER_COHERE -> Disposition.RATE_LIMITED
+            AiTranslationSettings.PROVIDER_COHERE -> when {
+                body.contains("monthly limit") ||
+                    body.contains("per month") && body.contains("trial") ||
+                    body.contains("monthly api call") ||
+                    body.contains("trial key limit exceeded") ||
+                    body.contains("monthly quota") -> Disposition.QUOTA_EXHAUSTED
+                else -> Disposition.RATE_LIMITED
+            }
 
             AiTranslationSettings.PROVIDER_CLOUDFLARE -> when {
                 Regex("""["']?code["']?\s*:\s*3036""").containsMatchIn(body) ||
