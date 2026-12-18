@@ -768,13 +768,7 @@ object AliceSWProvider : MainAPI() {
         }
         val hasAuthorization = !authenticatedHeaders["Authorization"].isNullOrBlank()
         val chapterContent = data?.string("content")?.takeIf { it.isNotBlank() }
-        val paid = cannotRead &&
-            data?.field("unlock_price", "price")?.takeIf { it.isNumber }?.asDouble()?.let { it > 0 } == true
 
-        // A paid lock is authoritative. Never try to bypass an actual paid/unlocked state.
-        if (paid) {
-            return "<p>🔒 This AliceSW chapter is locked or paid. Unlock it on AliceSW before reading it here.</p>"
-        }
 
         // An unauthenticated 401 is the site guest-preview gate. With a saved token,
         // give the browser reader a chance using the latest token before rejecting it.
