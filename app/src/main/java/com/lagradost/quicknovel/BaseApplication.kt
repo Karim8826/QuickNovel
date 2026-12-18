@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
-import android.util.Log
 import androidx.work.Configuration
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
