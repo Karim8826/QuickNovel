@@ -687,6 +687,7 @@ class ReadActivityViewModel : ViewModel() {
     private val chapterMutex = Mutex()
     private val chapterExpandMutex = Mutex()
     private var chapterCachePruneJob: Job? = null
+    @Volatile private var activeTtsChapterIndex: Int? = null
 
     private val requested: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
@@ -781,8 +782,16 @@ class ReadActivityViewModel : ViewModel() {
                     preloadBefore = chapterPaddingBottom,
                     preloadAfter = chapterPaddingTop
                 )
+                val ttsIndex = activeTtsChapterIndex
                 stale.forEach { chapterIndex ->
-                    if (!loading.contains(chapterIndex)) {
+                    val outsideTtsWindow = ttsIndex == null ||
+                        ReaderChapterCachePolicy.isOutsideWindow(
+                            chapterIndex = chapterIndex,
+                            currentIndex = ttsIndex,
+                            preloadBefore = 1,
+                            preloadAfter = 2
+                        )
+                    if (!loading.contains(chapterIndex) && outsideTtsWindow) {
                         chapterData.remove(chapterIndex)
                         requested.remove(chapterIndex)
                     }
@@ -1103,21 +1112,33 @@ class ReadActivityViewModel : ViewModel() {
         } finally {
             chapterMutex.withLock {
                 loading -= index
-                if (
-                    currentIndex != Int.MIN_VALUE &&
-                    ReaderChapterCachePolicy.isOutsideWindow(
-                        chapterIndex = index,
-                        currentIndex = currentIndex,
-                        preloadBefore = chapterPaddingBottom,
-                        preloadAfter = chapterPaddingTop
-                    )
-                ) {
+                if (isOutsideActiveChapterWindows(index)) {
                     chapterData.remove(index)
                     requested.remove(index)
                 }
                 if (notify) notifyChapterUpdate(index)
             }
         }
+    }
+
+    private fun isOutsideActiveChapterWindows(chapterIndex: Int): Boolean {
+        val readerIndex = currentIndex
+        val outsideReaderWindow = readerIndex != Int.MIN_VALUE &&
+            ReaderChapterCachePolicy.isOutsideWindow(
+                chapterIndex = chapterIndex,
+                currentIndex = readerIndex,
+                preloadBefore = chapterPaddingBottom,
+                preloadAfter = chapterPaddingTop
+            )
+        val ttsIndex = activeTtsChapterIndex
+        val outsideTtsWindow = ttsIndex == null ||
+            ReaderChapterCachePolicy.isOutsideWindow(
+                chapterIndex = chapterIndex,
+                currentIndex = ttsIndex,
+                preloadBefore = 1,
+                preloadAfter = 2
+            )
+        return outsideReaderWindow && outsideTtsWindow
     }
 
     private fun hashString(text: ByteArray): String {
@@ -1591,6 +1612,7 @@ class ReadActivityViewModel : ViewModel() {
 
                 var ttsInnerIndex = 0 // this inner index is different from what is set
                 var index = dIndex.index
+                activeTtsChapterIndex = index
 
                 let {
                     val startChar = dIndex.char
@@ -1616,6 +1638,7 @@ class ReadActivityViewModel : ViewModel() {
 
                 loadIndividualChapter(index)
                 while (isActive && currentTTSStatus != TTSHelper.TTSStatus.IsStopped) {
+                    activeTtsChapterIndex = index
                     val lines =
                         when (val currentData = chapterMutex.withLock { chapterData[index] }) {
                             null -> {
@@ -1773,7 +1796,9 @@ class ReadActivityViewModel : ViewModel() {
         } catch (t: Throwable) {
             logError(t)
         } finally {
+            activeTtsChapterIndex = null
             currentTTSStatus = TTSHelper.TTSStatus.IsStopped
+            pruneChapterCache(currentIndex)
             TTSNotifications.notify(
                 book.title(),
                 "".toUiText(),
