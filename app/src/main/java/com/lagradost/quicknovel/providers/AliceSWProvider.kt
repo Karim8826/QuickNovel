@@ -196,7 +196,7 @@ object AliceSWProvider : MainAPI() {
         }
     }
 
-    /** Translate chapter titles quickly without the slow offline-model fallback. */
+    /** Translate metadata quickly without the slow offline-model fallback. */
     private suspend fun translateMetadataFast(values: List<String>): Map<String, String> {
         val chinese = values.distinct().filter { value -> value.any { it in '\u4E00'..'\u9FFF' } }
         if (chinese.isEmpty()) return emptyMap()
@@ -393,7 +393,7 @@ object AliceSWProvider : MainAPI() {
         )
 
         val title = translated(originalTitle, translations)
-            ?: throw ErrorLoadingException("AliceSW title translation failed. Check your connection and retry.")
+            ?: originalTitle
         val chapters = chapterNodes.mapNotNull { chapter ->
             val chapterNo = chapter.string("chapter_no", "chapter_number", "id") ?: return@mapNotNull null
             val sourceChapterTitle = chapter.string("display_title", "title", "name") ?: "Chapter $chapterNo"
