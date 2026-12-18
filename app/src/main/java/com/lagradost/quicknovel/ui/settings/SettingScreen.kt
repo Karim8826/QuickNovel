@@ -735,13 +735,13 @@ private fun buildQuickNovelDiagnosticExport(context: Context, items: List<Logcat
     ).flatMap { AiTranslationSettings.getProviderKeys(context, it) } +
         AiTranslationSettings.getCloudflareAccountId(context)
     val raw = buildString {
-        append("=== QuickNovel diagnostic export ===\\n")
-        append("appVersion=${BuildConfig.VERSION_NAME} sdk=${Build.VERSION.SDK_INT} device=${Build.MANUFACTURER} ${Build.MODEL}\\n")
-        append("capturedAt=${SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())}\\n")
-        append("=== QuickNovel diagnostic history (survives app restarts) ===\\n")
+        append("=== QuickNovel diagnostic export ===\n")
+        append("appVersion=${BuildConfig.VERSION_NAME} sdk=${Build.VERSION.SDK_INT} device=${Build.MANUFACTURER} ${Build.MODEL}\n")
+        append("capturedAt=${SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())}\n")
+        append("=== QuickNovel diagnostic history (survives app restarts) ===\n")
         append(QuickNovelDiagnostics.readPersistentLog())
-        append("\\n=== Current app-process Logcat ===\\n")
-        append(items.joinToString(separator = "\\n\\n") { it.toString() })
+        append("\n=== Current app-process Logcat ===\n")
+        append(items.joinToString(separator = "\n\n") { it.toString() })
     }
     var safe = raw
     secrets.filter { it.length >= 4 }.distinct().sortedByDescending { it.length }.forEach { secret ->
