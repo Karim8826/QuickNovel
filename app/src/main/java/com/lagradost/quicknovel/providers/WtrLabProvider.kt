@@ -194,7 +194,7 @@ object WtrLabProvider : MainAPI() {
 
     internal fun searchPageUrl(query: String, page: Int): String {
         val encodedQuery = URLEncoder.encode(query, "UTF-8")
-        return "$mainUrl/en/novel-finder?text=$encodedQuery&page=$page"
+        return "$mainUrl/en/novel-finder?q=$encodedQuery&page=$page"
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
@@ -202,8 +202,7 @@ object WtrLabProvider : MainAPI() {
         if (normalizedQuery.isBlank()) return emptyList()
 
         // Novel Finder is server-paginated (10 cards per page). Fetch a bounded
-        // number of pages while preserving the query; the old parser only read
-        // page one and used the obsolete "text" parameter.
+        // number of pages while preserving the canonical "q" search parameter.
         val results = mutableListOf<SearchResponse>()
         val seenNovelIds = mutableSetOf<String>()
         for (page in 1..10) {

@@ -9,7 +9,7 @@ class WtrLabSearchPaginationTest {
     @Test
     fun buildsNumberedNovelFinderPagesUsingCurrentQueryParameter() {
         assertEquals(
-            "https://wtr-lab.com/en/novel-finder?text=Naruto+Shippuden&page=2",
+            "https://wtr-lab.com/en/novel-finder?q=Naruto+Shippuden&page=2",
             WtrLabProvider.searchPageUrl("Naruto Shippuden", 2)
         )
     }
