@@ -11,79 +11,111 @@ object AiTranslationSettings {
     private const val ACTIVE_KEY = "active_gemini_key"
     private const val COHERE_KEYS = "cohere_keys"
     private const val ACTIVE_COHERE_KEY = "active_cohere_key"
+    private const val GROQ_KEYS = "groq_keys"
+    private const val ACTIVE_GROQ_KEY = "active_groq_key"
+    private const val CLOUDFLARE_KEYS = "cloudflare_keys"
+    private const val ACTIVE_CLOUDFLARE_KEY = "active_cloudflare_key"
+    private const val CLOUDFLARE_ACCOUNT_ID = "cloudflare_account_id"
     private const val PROVIDER = "provider"
+
     const val PROVIDER_GEMINI = "gemini"
     const val PROVIDER_COHERE = "cohere"
-    const val COHERE_MODEL = "north-small-translate-1.0"
-    const val MAX_KEYS_PER_PROVIDER = 3
+    const val PROVIDER_GROQ = "groq"
+    const val PROVIDER_CLOUDFLARE = "cloudflare"
 
-    /** Trims, removes blank entries and deduplicates without changing key case. */
+    const val COHERE_MODEL = "north-small-translate-1.0"
+    const val GROQ_MODEL = "qwen/qwen3.8-27b"
+    const val CLOUDFLARE_MODEL = "@cf/zai-org/glm-4.7-flash"
+    const val MAX_KEYS_PER_PROVIDER = 3
+    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+
+    private val supportedProviders = setOf(
+        PROVIDER_GEMINI, PROVIDER_COHERE, PROVIDER_GROQ, PROVIDER_CLOUDFLARE
+    )
+
     fun normalizeKeys(keys: List<String>): List<String> =
         keys.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
 
     fun getProvider(context: Context): String =
         preferences(context).getString(PROVIDER, PROVIDER_GEMINI)
-            ?.takeIf { it == PROVIDER_COHERE } ?: PROVIDER_GEMINI
+            ?.takeIf { it in supportedProviders } ?: PROVIDER_GEMINI
 
     fun setProvider(context: Context, provider: String) {
-        require(provider == PROVIDER_GEMINI || provider == PROVIDER_COHERE)
+        require(provider in supportedProviders)
         preferences(context).edit().putString(PROVIDER, provider).apply()
     }
 
-    fun getCohereKeys(context: Context): List<String> =
-        preferences(context).getString(COHERE_KEYS, "").orEmpty()
-            .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+    private fun keyNames(provider: String): Pair<String, String> = when (provider) {
+        PROVIDER_COHERE -> COHERE_KEYS to ACTIVE_COHERE_KEY
+        PROVIDER_GROQ -> GROQ_KEYS to ACTIVE_GROQ_KEY
+        PROVIDER_CLOUDFLARE -> CLOUDFLARE_KEYS to ACTIVE_CLOUDFLARE_KEY
+        else -> KEYS to ACTIVE_KEY
+    }
 
-    fun saveCohereKeys(context: Context, keys: List<String>) {
+    fun getProviderKeys(context: Context, provider: String): List<String> {
+        val (keyName, _) = keyNames(provider)
+        return preferences(context).getString(keyName, "").orEmpty()
+            .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+    }
+
+    fun saveProviderKeys(context: Context, provider: String, keys: List<String>) {
+        require(provider in supportedProviders)
         val cleaned = normalizeKeys(keys)
         require(cleaned.size <= MAX_KEYS_PER_PROVIDER) {
-            "You can save at most $MAX_KEYS_PER_PROVIDER unique Cohere API keys."
+            "You can save at most $MAX_KEYS_PER_PROVIDER unique API keys for this model."
         }
-        val oldKeys = getCohereKeys(context)
-        val oldIndex = getActiveProviderKeyIndex(context, PROVIDER_COHERE)
+        val (keyName, activeName) = keyNames(provider)
+        val prefs = preferences(context)
+        val oldKeys = getProviderKeys(context, provider)
+        val oldIndex = getActiveProviderKeyIndex(context, provider)
         val oldActive = oldKeys.getOrNull(oldIndex)
         val preservedIndex = oldActive?.let(cleaned::indexOf)?.takeIf { it >= 0 }
         val nextIndex = preservedIndex ?: if (cleaned.isEmpty()) 0 else oldIndex.coerceIn(0, cleaned.lastIndex)
-        preferences(context).edit().putString(COHERE_KEYS, cleaned.joinToString("\n"))
-            .putInt(ACTIVE_COHERE_KEY, nextIndex).apply()
+        prefs.edit().putString(keyName, cleaned.joinToString("\n"))
+            .putInt(activeName, nextIndex).apply()
     }
 
-    fun getActiveCohereKey(context: Context): String? {
-        val keys = getCohereKeys(context)
-        val index = if (keys.isEmpty()) 0 else
-            preferences(context).getInt(ACTIVE_COHERE_KEY, 0).coerceIn(keys.indices)
-        return keys.getOrNull(index)
+    // Backward-compatible accessors preserve existing Gemini and Cohere credentials.
+    fun getKeys(context: Context): List<String> = getProviderKeys(context, PROVIDER_GEMINI)
+    fun saveKeys(context: Context, keys: List<String>) = saveProviderKeys(context, PROVIDER_GEMINI, keys)
+    fun getCohereKeys(context: Context): List<String> = getProviderKeys(context, PROVIDER_COHERE)
+    fun saveCohereKeys(context: Context, keys: List<String>) = saveProviderKeys(context, PROVIDER_COHERE, keys)
+
+    fun getCloudflareAccountId(context: Context): String =
+        preferences(context).getString(CLOUDFLARE_ACCOUNT_ID, "").orEmpty().trim()
+
+    fun saveCloudflareAccountId(context: Context, accountId: String) {
+        preferences(context).edit().putString(CLOUDFLARE_ACCOUNT_ID, accountId.trim()).apply()
     }
-
-    fun hasActiveProviderKey(context: Context): Boolean =
-        if (getProvider(context) == PROVIDER_COHERE) !getActiveCohereKey(context).isNullOrBlank()
-        else hasKey(context)
-    /** Returns the configured credential pool for one provider. */
-    fun getProviderKeys(context: Context, provider: String): List<String> =
-        if (provider == PROVIDER_COHERE) getCohereKeys(context) else getKeys(context)
-
-    fun getActiveProviderKey(context: Context, provider: String): String? =
-        if (provider == PROVIDER_COHERE) getActiveCohereKey(context) else getActiveKey(context)
 
     fun getActiveProviderKeyIndex(context: Context, provider: String): Int {
-        val prefs = preferences(context)
+        val (_, activeName) = keyNames(provider)
         val keys = getProviderKeys(context, provider)
-        if (keys.isEmpty()) return 0
-        val keyName = if (provider == PROVIDER_COHERE) ACTIVE_COHERE_KEY else ACTIVE_KEY
-        return prefs.getInt(keyName, 0).coerceIn(keys.indices)
+        return if (keys.isEmpty()) 0 else preferences(context).getInt(activeName, 0).coerceIn(keys.indices)
     }
 
     fun setActiveProviderKeyIndex(context: Context, provider: String, index: Int) {
+        val (_, activeName) = keyNames(provider)
         val keys = getProviderKeys(context, provider)
-        if (keys.isEmpty()) return
-        val keyName = if (provider == PROVIDER_COHERE) ACTIVE_COHERE_KEY else ACTIVE_KEY
-        preferences(context).edit().putInt(keyName, index.coerceIn(keys.indices)).apply()
+        if (keys.isNotEmpty()) preferences(context).edit().putInt(activeName, index.coerceIn(keys.indices)).apply()
     }
 
-    /**
-     * Advances to another explicitly configured key for the same provider/model.
-     * Returns null when every configured key has already been attempted.
-     */
+    fun getActiveProviderKey(context: Context, provider: String): String? =
+        getProviderKeys(context, provider).getOrNull(getActiveProviderKeyIndex(context, provider))
+
+    fun getActiveKeyIndex(context: Context): Int = getActiveProviderKeyIndex(context, PROVIDER_GEMINI)
+    fun setActiveKeyIndex(context: Context, index: Int) = setActiveProviderKeyIndex(context, PROVIDER_GEMINI, index)
+    fun getActiveKey(context: Context): String? = getActiveProviderKey(context, PROVIDER_GEMINI)
+    fun hasKey(context: Context): Boolean = !getActiveKey(context).isNullOrBlank()
+    fun getActiveCohereKey(context: Context): String? = getActiveProviderKey(context, PROVIDER_COHERE)
+
+    fun hasActiveProviderKey(context: Context): Boolean {
+        val provider = getProvider(context)
+        val hasKey = !getActiveProviderKey(context, provider).isNullOrBlank()
+        return hasKey && (provider != PROVIDER_CLOUDFLARE || getCloudflareAccountId(context).isNotBlank())
+    }
+
+    /** Advances only within the currently selected provider's own key pool. */
     fun nextProviderKey(context: Context, provider: String, attempted: Set<String>): String? {
         val keys = getProviderKeys(context, provider)
         if (keys.size < 2) return null
@@ -99,7 +131,33 @@ object AiTranslationSettings {
         return null
     }
 
-    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+    fun getModel(context: Context): String =
+        preferences(context).getString("gemini_model", DEFAULT_MODEL)?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL
+
+    fun getModel(context: Context, provider: String): String = when (provider) {
+        PROVIDER_COHERE -> COHERE_MODEL
+        PROVIDER_GROQ -> GROQ_MODEL
+        PROVIDER_CLOUDFLARE -> CLOUDFLARE_MODEL
+        else -> getModel(context)
+    }
+
+    fun getProviderDisplayName(provider: String): String = when (provider) {
+        PROVIDER_COHERE -> "Cohere"
+        PROVIDER_GROQ -> "Groq"
+        PROVIDER_CLOUDFLARE -> "Cloudflare Workers AI"
+        else -> "Gemini"
+    }
+
+    fun getModelDisplayName(provider: String): String = when (provider) {
+        PROVIDER_COHERE -> "North Small Translate"
+        PROVIDER_GROQ -> "Qwen 3.8 27B"
+        PROVIDER_CLOUDFLARE -> "GLM-4.7 Flash"
+        else -> "Gemini 3.5 Flash-Lite"
+    }
+
+    fun setModel(context: Context, model: String) {
+        preferences(context).edit().putString("gemini_model", model.trim()).apply()
+    }
 
     private fun preferences(context: Context) =
         EncryptedSharedPreferences.create(
@@ -111,44 +169,6 @@ object AiTranslationSettings {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
-
-    fun getKeys(context: Context): List<String> =
-        preferences(context).getString(KEYS, "").orEmpty()
-            .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
-
-    fun saveKeys(context: Context, keys: List<String>) {
-        val cleaned = normalizeKeys(keys)
-        require(cleaned.size <= MAX_KEYS_PER_PROVIDER) {
-            "You can save at most $MAX_KEYS_PER_PROVIDER unique Gemini API keys."
-        }
-        val oldKeys = getKeys(context)
-        val oldIndex = getActiveKeyIndex(context)
-        val oldActive = oldKeys.getOrNull(oldIndex)
-        val preservedIndex = oldActive?.let(cleaned::indexOf)?.takeIf { it >= 0 }
-        val nextIndex = preservedIndex ?: if (cleaned.isEmpty()) 0 else oldIndex.coerceIn(0, cleaned.lastIndex)
-        preferences(context).edit().putString(KEYS, cleaned.joinToString("\n"))
-            .putInt(ACTIVE_KEY, nextIndex).apply()
-    }
-
-    fun getActiveKeyIndex(context: Context): Int {
-        val keys = getKeys(context)
-        return if (keys.isEmpty()) 0 else preferences(context).getInt(ACTIVE_KEY, 0).coerceIn(keys.indices)
-    }
-
-    fun setActiveKeyIndex(context: Context, index: Int) {
-        val keys = getKeys(context)
-        if (keys.isNotEmpty()) preferences(context).edit().putInt(ACTIVE_KEY, index.coerceIn(keys.indices)).apply()
-    }
-
-    fun getActiveKey(context: Context): String? = getKeys(context).getOrNull(getActiveKeyIndex(context))
-    fun hasKey(context: Context): Boolean = !getActiveKey(context).isNullOrBlank()
-
-    fun getModel(context: Context): String =
-        preferences(context).getString("gemini_model", DEFAULT_MODEL)?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL
-
-    fun setModel(context: Context, model: String) {
-        preferences(context).edit().putString("gemini_model", model.trim()).apply()
-    }
 
     fun clear(context: Context) {
         preferences(context).edit().clear().apply()

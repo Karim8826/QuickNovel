@@ -53,8 +53,7 @@ class AiTranslationManager(context: Context) {
     ): List<String> {
         if (paragraphs.isEmpty()) return emptyList()
         val provider = AiTranslationSettings.getProvider(appContext)
-        val model = if (provider == AiTranslationSettings.PROVIDER_COHERE)
-            AiTranslationSettings.COHERE_MODEL else AiTranslationSettings.getModel(appContext)
+        val model = AiTranslationSettings.getModel(appContext, provider)
         val sourceText = paragraphs.joinToString("\n")
         // Hash the structured list so embedded newlines cannot erase paragraph boundaries.
         val sourceHash = AiTranslationIntegrity.sourceFingerprint(paragraphs)
@@ -104,7 +103,7 @@ class AiTranslationManager(context: Context) {
         if (cachedBeforeAnalysis != null) return cachedBeforeAnalysis
 
         if (apiKey.isNullOrBlank()) {
-            val providerName = if (provider == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"
+            val providerName = AiTranslationSettings.getProviderDisplayName(provider)
             throw IllegalStateException("Add a $providerName trial API key in AI Translation settings first.")
         }
 
@@ -185,13 +184,13 @@ class AiTranslationManager(context: Context) {
             val parsed = parseTranslations(request(apiKey, model, prompt, provider), pendingBatch.map { it.first })
             val expectedIds = pendingBatch.map { it.first }.toSet()
             if (parsed.keys != expectedIds) {
-                throw IllegalStateException("${if (provider == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"} returned missing, extra or invalid chunk IDs. Retry this chapter.")
+                throw IllegalStateException("${AiTranslationSettings.getProviderDisplayName(provider)} returned missing, extra or invalid chunk IDs. Retry this chapter.")
             }
             pendingBatch.forEach { (id, original) ->
                 val result = parsed[id]
-                    ?: throw IllegalStateException("${if (provider == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"} returned an incomplete translation batch. Retry this chapter.")
+                    ?: throw IllegalStateException("${AiTranslationSettings.getProviderDisplayName(provider)} returned an incomplete translation batch. Retry this chapter.")
                 if (original.isNotBlank() && result.isBlank()) {
-                    throw IllegalStateException("${if (provider == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"} returned an empty translation for chunk $id. Retry this chapter.")
+                    throw IllegalStateException("${AiTranslationSettings.getProviderDisplayName(provider)} returned an empty translation for chunk $id. Retry this chapter.")
                 }
                 translated[id] = result
             }
@@ -286,8 +285,19 @@ class AiTranslationManager(context: Context) {
             try {
                 return withContext(Dispatchers.IO) {
                     val isCohere = provider == AiTranslationSettings.PROVIDER_COHERE
-                    val endpoint = if (isCohere) "https://api.cohere.com/v2/chat"
-                        else "https://generativelanguage.googleapis.com/v1beta/interactions"
+                    val isGemini = provider == AiTranslationSettings.PROVIDER_GEMINI
+                    val isCloudflare = provider == AiTranslationSettings.PROVIDER_CLOUDFLARE
+                    val providerName = AiTranslationSettings.getProviderDisplayName(provider)
+                    val endpoint = when (provider) {
+                        AiTranslationSettings.PROVIDER_COHERE -> "https://api.cohere.com/v2/chat"
+                        AiTranslationSettings.PROVIDER_GROQ -> "https://api.groq.com/openai/v1/chat/completions"
+                        AiTranslationSettings.PROVIDER_CLOUDFLARE -> {
+                            val accountId = AiTranslationSettings.getCloudflareAccountId(appContext)
+                            if (accountId.isBlank()) throw IllegalStateException("Add your Cloudflare Account ID in AI Translation settings.")
+                            "https://api.cloudflare.com/client/v4/accounts/$accountId/ai/v1/chat/completions"
+                        }
+                        else -> "https://generativelanguage.googleapis.com/v1beta/interactions"
+                    }
                     val connection = URL(endpoint).openConnection() as HttpURLConnection
                     try {
                         connection.requestMethod = "POST"
@@ -295,24 +305,24 @@ class AiTranslationManager(context: Context) {
                         connection.readTimeout = READ_TIMEOUT_MS
                         connection.doOutput = true
                         connection.setRequestProperty("Content-Type", "application/json")
-                        if (isCohere) connection.setRequestProperty("Authorization", "Bearer $selectedKey")
-                        else connection.setRequestProperty("x-goog-api-key", selectedKey)
-                        val bodyObject: Any = if (isCohere) {
-                            mapOf("model" to model, "messages" to listOf(mapOf("role" to "user", "content" to prompt)))
-                        } else {
-                            mapOf("model" to model, "input" to prompt, "store" to false)
+                        when {
+                            isGemini -> connection.setRequestProperty("x-goog-api-key", selectedKey)
+                            else -> connection.setRequestProperty("Authorization", "Bearer $selectedKey")
+                        }
+                        val bodyObject: Any = when {
+                            isGemini -> mapOf("model" to model, "input" to prompt, "store" to false)
+                            else -> mapOf("model" to model, "messages" to listOf(mapOf("role" to "user", "content" to prompt)))
                         }
                         val body = DataStore.mapper.writeValueAsBytes(bodyObject)
                         connection.outputStream.use { it.write(body) }
                         val status = connection.responseCode
                         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                         val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        val providerName = if (isCohere) "Cohere" else "Gemini"
-                        if (status == 401) {
+                        if (status == 401 || status == 403 && isCloudflare) {
                             throw AiAuthenticationException(formatProviderError(providerName, status, responseText))
                         }
                         if (status == 429) throw AiQuotaExceededException(
-                            "$providerName free trial quota is exhausted or temporarily limited. Check your provider dashboard and retry after the quota resets. QuickNovel does not rotate keys to bypass provider limits."
+                            "$providerName free-tier limit or temporary capacity is exhausted. Check the provider dashboard and retry after its quota resets. QuickNovel never uses paid fallback or rotates keys to bypass quota limits."
                         )
                         if (status !in 200..299) {
                             if (status == 408 || status == 425 || status >= 500) {
@@ -320,7 +330,7 @@ class AiTranslationManager(context: Context) {
                             }
                             throw IllegalStateException(formatProviderError(providerName, status, responseText))
                         }
-                        extractOutputText(responseText, isCohere)
+                        extractOutputText(responseText, provider)
                     } finally {
                         connection.disconnect()
                     }
@@ -356,8 +366,12 @@ class AiTranslationManager(context: Context) {
         val error = root?.path("error")
         val rawMessage = error?.path("message")?.asText()?.takeIf { it.isNotBlank() }
             ?: responseText.take(300).ifBlank { "No error details were returned by $providerName." }
-        val configuredKeys = AiTranslationSettings.getProviderKeys(appContext, AiTranslationSettings.PROVIDER_GEMINI) +
-            AiTranslationSettings.getProviderKeys(appContext, AiTranslationSettings.PROVIDER_COHERE)
+        val configuredKeys = listOf(
+            AiTranslationSettings.PROVIDER_GEMINI,
+            AiTranslationSettings.PROVIDER_COHERE,
+            AiTranslationSettings.PROVIDER_GROQ,
+            AiTranslationSettings.PROVIDER_CLOUDFLARE
+        ).flatMap { AiTranslationSettings.getProviderKeys(appContext, it) }
         val message = configuredKeys.filter { it.length >= 4 }
             .fold(rawMessage) { safe, key -> safe.replace(key, "[redacted]") }
         val status = error?.path("status")?.asText()?.takeIf { it.isNotBlank() }
@@ -384,9 +398,10 @@ class AiTranslationManager(context: Context) {
         return diagnostic.take(900)
     }
 
-    private fun extractOutputText(response: String, isCohere: Boolean = false): String {
+    private fun extractOutputText(response: String, provider: String): String {
         val root = DataStore.mapper.readTree(response)
-        if (isCohere) {
+        val providerName = AiTranslationSettings.getProviderDisplayName(provider)
+        if (provider == AiTranslationSettings.PROVIDER_COHERE) {
             val finishReason = root.path("finish_reason").asText("")
             if (finishReason != "COMPLETE") {
                 throw IllegalStateException(
@@ -402,24 +417,42 @@ class AiTranslationManager(context: Context) {
             }
             throw IllegalStateException("Cohere returned no text content.")
         }
-        val status = root.path("status").asText("")
-        if (status.isNotBlank() && status != "completed") {
-            throw IllegalStateException("Gemini returned an incomplete response ($status). Retry this batch.")
-        }
-        val direct = root.path("output_text").asText("")
-        if (direct.isNotBlank()) return direct
-        val output = StringBuilder()
-        val steps = root.path("steps")
-        if (steps.isArray) steps.forEach { step ->
-            if (step.path("type").asText() == "model_output") {
-                val content = step.path("content")
-                if (content.isArray) content.forEach { part ->
-                    if (part.path("type").asText() == "text") output.append(part.path("text").asText(""))
+        if (provider == AiTranslationSettings.PROVIDER_GEMINI) {
+            val status = root.path("status").asText("")
+            if (status.isNotBlank() && status != "completed") {
+                throw IllegalStateException("Gemini returned an incomplete response ($status). Retry this batch.")
+            }
+            val direct = root.path("output_text").asText("")
+            if (direct.isNotBlank()) return direct
+            val output = StringBuilder()
+            val steps = root.path("steps")
+            if (steps.isArray) steps.forEach { step ->
+                if (step.path("type").asText() == "model_output") {
+                    val content = step.path("content")
+                    if (content.isArray) content.forEach { part ->
+                        if (part.path("type").asText() == "text") output.append(part.path("text").asText(""))
+                    }
                 }
             }
+            if (output.isNotBlank()) return output.toString()
+            throw IllegalStateException("Gemini returned no text output.")
         }
-        if (output.isNotBlank()) return output.toString()
-        throw IllegalStateException("Gemini returned no text output.")
+
+        val choice = root.path("choices").firstOrNull()
+            ?: throw IllegalStateException("$providerName returned no chat completion choices.")
+        val finishReason = choice.path("finish_reason").asText("")
+        if (finishReason == "length") {
+            throw IllegalStateException("$providerName stopped before completing the response (output token limit). Retry with a smaller batch.")
+        }
+        val content = choice.path("message").path("content")
+        if (content.isTextual && content.asText().isNotBlank()) return content.asText()
+        if (content.isArray) {
+            val text = content.mapNotNull { part ->
+                part.path("text").asText("").takeIf { it.isNotBlank() }
+            }.joinToString("\n")
+            if (text.isNotBlank()) return text
+        }
+        throw IllegalStateException("$providerName returned no text output.")
     }
 
     private fun parseTranslations(raw: String, expectedIds: List<Int>): Map<Int, String> {
