@@ -378,7 +378,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 // https://developer.android.com/studio/command-line/logcat
                 val packageInfo = requireContext().packageManager.getPackageInfo(requireContext().packageName, 0)
                 logList.add("=== QuickNovel diagnostic export ===")
-                logList.add("appVersion=${packageInfo.versionName ?: "unknown"} versionCode=${packageInfo.longVersionCode}")
+                logList.add("appVersion=${packageInfo.versionName ?: "unknown"} versionCode=${packageInfo.versionCode}")
                 logList.add("androidSdk=${android.os.Build.VERSION.SDK_INT} device=${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
                 logList.add("CapturedAt=${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
                 logList.add("=== Logcat (threadtime; app-visible buffers) ===")
