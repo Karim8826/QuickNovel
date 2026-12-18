@@ -19,4 +19,17 @@ class AiTranslationSettingsTest {
             AiTranslationSettings.normalizeKeys(listOf("AbC", "abc"))
         )
     }
+
+    @Test
+    fun allFourModelOptionsHaveDistinctProviderAndModelLabels() {
+        val providers = listOf(
+            AiTranslationSettings.PROVIDER_GEMINI,
+            AiTranslationSettings.PROVIDER_COHERE,
+            AiTranslationSettings.PROVIDER_GROQ,
+            AiTranslationSettings.PROVIDER_CLOUDFLARE
+        )
+        assertEquals(4, providers.distinct().size)
+        assertEquals(4, providers.map(AiTranslationSettings::getProviderDisplayName).distinct().size)
+        assertEquals(4, providers.map(AiTranslationSettings::getModelDisplayName).distinct().size)
+    }
 }

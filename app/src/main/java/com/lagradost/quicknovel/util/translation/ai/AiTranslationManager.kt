@@ -284,7 +284,6 @@ class AiTranslationManager(context: Context) {
             coroutineContext.ensureActive()
             try {
                 return withContext(Dispatchers.IO) {
-                    val isCohere = provider == AiTranslationSettings.PROVIDER_COHERE
                     val isGemini = provider == AiTranslationSettings.PROVIDER_GEMINI
                     val isCloudflare = provider == AiTranslationSettings.PROVIDER_CLOUDFLARE
                     val providerName = AiTranslationSettings.getProviderDisplayName(provider)
@@ -438,21 +437,7 @@ class AiTranslationManager(context: Context) {
             throw IllegalStateException("Gemini returned no text output.")
         }
 
-        val choice = root.path("choices").firstOrNull()
-            ?: throw IllegalStateException("$providerName returned no chat completion choices.")
-        val finishReason = choice.path("finish_reason").asText("")
-        if (finishReason == "length") {
-            throw IllegalStateException("$providerName stopped before completing the response (output token limit). Retry with a smaller batch.")
-        }
-        val content = choice.path("message").path("content")
-        if (content.isTextual && content.asText().isNotBlank()) return content.asText()
-        if (content.isArray) {
-            val text = content.mapNotNull { part ->
-                part.path("text").asText("").takeIf { it.isNotBlank() }
-            }.joinToString("\n")
-            if (text.isNotBlank()) return text
-        }
-        throw IllegalStateException("$providerName returned no text output.")
+        return AiTranslationResponseParser.parseOpenAiCompatible(response, providerName)
     }
 
     private fun parseTranslations(raw: String, expectedIds: List<Int>): Map<Int, String> {

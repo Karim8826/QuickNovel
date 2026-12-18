@@ -1,0 +1,38 @@
+package com.lagradost.quicknovel.util.translation.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AiTranslationResponseParserTest {
+    @Test
+    fun parsesStandardChatCompletionText() {
+        val response = """{"choices":[{"message":{"role":"assistant","content":"translated text"},"finish_reason":"stop"}]}"""
+        assertEquals("translated text", AiTranslationResponseParser.parseOpenAiCompatible(response, "Groq"))
+    }
+
+    @Test
+    fun parsesArrayContentBlocks() {
+        val response = """{"choices":[{"message":{"content":[{"type":"text","text":"first"},{"type":"text","text":"second"}]},"finish_reason":"stop"}]}"""
+        assertEquals("first\nsecond", AiTranslationResponseParser.parseOpenAiCompatible(response, "Cloudflare"))
+    }
+
+    @Test
+    fun rejectsTruncatedCompletion() {
+        val response = """{"choices":[{"message":{"content":"partial"},"finish_reason":"length"}]}"""
+        val error = runCatching { AiTranslationResponseParser.parseOpenAiCompatible(response, "Groq") }.exceptionOrNull()
+        assertTrue(error?.message?.contains("output token limit") == true)
+    }
+
+    @Test
+    fun rejectsMissingChoicesAndEmptyText() {
+        val missing = runCatching { AiTranslationResponseParser.parseOpenAiCompatible("{}", "Groq") }.exceptionOrNull()
+        val empty = runCatching {
+            AiTranslationResponseParser.parseOpenAiCompatible(
+                """{"choices":[{"message":{"content":""},"finish_reason":"stop"}]}""", "Groq"
+            )
+        }.exceptionOrNull()
+        assertTrue(missing?.message?.contains("no chat completion choices") == true)
+        assertTrue(empty?.message?.contains("no text output") == true)
+    }
+}
