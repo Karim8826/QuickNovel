@@ -32,4 +32,17 @@ class AiTranslationSettingsTest {
         assertEquals(4, providers.map(AiTranslationSettings::getProviderDisplayName).distinct().size)
         assertEquals(4, providers.map(AiTranslationSettings::getModelDisplayName).distinct().size)
     }
+    @Test
+    fun allFourProvidersHaveExpectedApiModelIdentifiers() {
+        assertEquals("gemini-3.5-flash-lite", AiTranslationSettings.DEFAULT_MODEL)
+        assertEquals("north-small-translate-1.0", AiTranslationSettings.COHERE_MODEL)
+        assertEquals("qwen/qwen3.8-27b", AiTranslationSettings.GROQ_MODEL)
+        assertEquals("@cf/zai-org/glm-4.7-flash", AiTranslationSettings.CLOUDFLARE_MODEL)
+    }
+
+    @Test
+    fun apiKeyPoolLimitIsExplicitAndBounded() {
+        assertEquals(3, AiTranslationSettings.MAX_KEYS_PER_PROVIDER)
+    }
+
 }
