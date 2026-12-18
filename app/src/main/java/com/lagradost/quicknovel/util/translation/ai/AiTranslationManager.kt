@@ -75,6 +75,8 @@ class AiTranslationManager(context: Context) {
         progress: suspend (Int, Int) -> Unit
     ): List<String> {
         if (paragraphs.isEmpty()) return emptyList()
+        // Image-only and whitespace-only chapters need no provider key or network request.
+        if (!AiTranslationIntegrity.hasTranslatableContent(paragraphs)) return paragraphs
         val provider = AiTranslationSettings.getProvider(appContext)
         val model = AiTranslationSettings.getModel(appContext, provider)
         val sourceText = paragraphs.joinToString("\n")
