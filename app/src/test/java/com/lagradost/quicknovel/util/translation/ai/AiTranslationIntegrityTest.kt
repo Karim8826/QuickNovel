@@ -8,6 +8,13 @@ import org.junit.Test
 
 class AiTranslationIntegrityTest {
     @Test
+    fun emptyAndImageOnlyChapterDoesNotRequireTranslation() {
+        assertFalse(AiTranslationIntegrity.hasTranslatableContent(emptyList()))
+        assertFalse(AiTranslationIntegrity.hasTranslatableContent(listOf("", "   ", "\n")))
+        assertTrue(AiTranslationIntegrity.hasTranslatableContent(listOf("", "text", "")))
+    }
+
+    @Test
     fun sourceFingerprintPreservesParagraphBoundaries() {
         assertNotEquals(
             AiTranslationIntegrity.sourceFingerprint(listOf("A\nB")),
