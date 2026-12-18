@@ -384,10 +384,36 @@ class AiTranslationManager(context: Context) {
                             throw AiAuthenticationException(formatProviderError(providerName, status, responseText))
                         }
                         if (status == 429) {
-                            AiTranslationSettings.setProviderKeyStatus(appContext, provider, selectedKey, "Quota exhausted")
-                            throw AiQuotaExceededException(
-                            "$providerName free-tier limit or temporary capacity is exhausted. Check the provider dashboard and retry after its quota resets. QuickNovel will try another saved key for the same model if available; it never switches to paid usage."
-                            )
+                            when (AiProviderErrorClassifier.classify429(
+                                provider,
+                                responseText,
+                                connection.getHeaderField("x-ratelimit-remaining-requests")
+                            )) {
+                                AiProviderErrorClassifier.Disposition.QUOTA_EXHAUSTED -> {
+                                    AiTranslationSettings.setProviderKeyStatus(appContext, provider, selectedKey, "Quota exhausted")
+                                    throw AiQuotaExceededException(
+                                        "$providerName reports that this key's quota is exhausted. QuickNovel will try another saved key for the same model; it never switches to paid usage."
+                                    )
+                                }
+                                AiProviderErrorClassifier.Disposition.CAPACITY_UNAVAILABLE -> {
+                                    AiTranslationSettings.setProviderKeyStatus(appContext, provider, selectedKey, "Capacity unavailable")
+                                    val retryAfter = connection.getHeaderField("retry-after")?.toLongOrNull()
+                                        ?.coerceIn(1L, 120L)?.times(1000L)
+                                    throw RetryableAiException(
+                                        "$providerName is temporarily out of inference capacity. Retry later; this does not mean the API key is exhausted.",
+                                        retryAfter
+                                    )
+                                }
+                                AiProviderErrorClassifier.Disposition.RATE_LIMITED -> {
+                                    AiTranslationSettings.setProviderKeyStatus(appContext, provider, selectedKey, "Rate limited")
+                                    val retryAfter = connection.getHeaderField("retry-after")?.toLongOrNull()
+                                        ?.coerceIn(1L, 120L)?.times(1000L)
+                                    throw RetryableAiException(
+                                        "$providerName temporarily rate-limited this request. The key is not marked exhausted and another key will not be consumed for a temporary rate limit.",
+                                        retryAfter
+                                    )
+                                }
+                            }
                         }
                         if (status !in 200..299) {
                             if (status == 408 || status == 425 || status >= 500) {
@@ -437,7 +463,7 @@ class AiTranslationManager(context: Context) {
                     error
                 )
                 if ((error !is RetryableAiException && error !is IOException) || attempt >= MAX_SERVER_RETRIES) throw error
-                delay(1000L shl attempt)
+                delay(error.retryAfterMs ?: (1000L shl attempt))
             }
         }
         throw lastError ?: IllegalStateException("AI translation failed.")
@@ -647,7 +673,7 @@ class AiTranslationManager(context: Context) {
 
     class AiQuotaExceededException(message: String) : IllegalStateException(message)
     private class AiAuthenticationException(message: String) : IllegalStateException(message)
-    private class RetryableAiException(message: String) : Exception(message)
+    private class RetryableAiException(message: String, val retryAfterMs: Long? = null) : Exception(message)
 
     companion object {
         // One request at a time prevents concurrent chapter loads from racing glossary updates
