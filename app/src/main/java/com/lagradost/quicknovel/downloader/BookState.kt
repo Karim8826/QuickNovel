@@ -224,7 +224,7 @@ object BookState {
         return@withContext out
     }
 
-    fun setup(context: Context) = CoroutineScope(Dispatchers.Default).launchSafe {
+    fun setup(context: Context) = CoroutineScope(Dispatchers.IO).launchSafe {
         // 1. 1000ms startup time from reading the *first* key <- this cant be optimized without better db
         // 2. 100ms to get all keys in DOWNLOAD_FOLDER
         setupMutex.withLock {
