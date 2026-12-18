@@ -1022,6 +1022,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         }
 
         binding.realText.apply {
+            setHasFixedSize(true)
             layoutManager = textLayoutManager
             adapter = textAdapter
             itemAnimator = null
