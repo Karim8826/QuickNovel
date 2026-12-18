@@ -197,7 +197,7 @@ object AliceSWProvider : MainAPI() {
     }
 
     /** Translate chapter titles quickly without the slow offline-model fallback. */
-    private suspend fun translateChapterTitlesFast(values: List<String>): Map<String, String> {
+    private suspend fun translateMetadataFast(values: List<String>): Map<String, String> {
         val chinese = values.distinct().filter { value -> value.any { it in '\u4E00'..'\u9FFF' } }
         if (chinese.isEmpty()) return emptyMap()
 
@@ -360,14 +360,15 @@ object AliceSWProvider : MainAPI() {
             ?: throw ErrorLoadingException("Invalid AliceSW book URL")
 
         val apiUrl = "$mainUrl/api/v1/books/$id"
-        val root = parseJson<JsonNode>(app.get(apiUrl, headers = authHeaders()).text)
+        val headers = authHeaders()
+        val root = parseJson<JsonNode>(app.get(apiUrl, headers = headers).text)
         val book = root.get("data")?.takeUnless { it.isNull } ?: root
 
         val originalTitle = book.string("title", "name")
             ?: throw ErrorLoadingException("AliceSW did not return a book title")
 
         val chaptersRoot = parseJson<JsonNode>(
-            app.get("$mainUrl/api/v1/books/$id/chapters", headers = authHeaders(), timeout = 35).text
+            app.get("$mainUrl/api/v1/books/$id/chapters", headers = headers, timeout = 35).text
         )
         val chapterData = chaptersRoot.field("data") ?: chaptersRoot
         val chapterNodes = when {
@@ -384,19 +385,19 @@ object AliceSWProvider : MainAPI() {
         val originalSynopsis = book.string("synopsis", "description")
         val originalCategory = book.field("category")?.string("name", "title")
         val originalTags = tagStrings(book)
-        val translations = translateMetadata(
-            listOfNotNull(originalTitle, originalAuthor, originalSynopsis, originalCategory) + originalTags
+        // Translate the novel metadata and chapter titles in one bounded online pass.
+        // The previous offline fallback could hold the chapter catalogue for up to 90 seconds.
+        val translations = translateMetadataFast(
+            listOfNotNull(originalTitle, originalAuthor, originalSynopsis, originalCategory) +
+                originalTags + originalChapterTitles
         )
-        // Chapter-title translation is best-effort and tightly time-bounded. Do not
-        // let an offline model download or a slow translation service hold the reader open.
-        val chapterTranslations = translateChapterTitlesFast(originalChapterTitles)
 
         val title = translated(originalTitle, translations)
             ?: throw ErrorLoadingException("AliceSW title translation failed. Check your connection and retry.")
         val chapters = chapterNodes.mapNotNull { chapter ->
             val chapterNo = chapter.string("chapter_no", "chapter_number", "id") ?: return@mapNotNull null
             val sourceChapterTitle = chapter.string("display_title", "title", "name") ?: "Chapter $chapterNo"
-            val chapterTitle = translated(sourceChapterTitle, chapterTranslations) ?: sourceChapterTitle
+            val chapterTitle = translated(sourceChapterTitle, translations) ?: sourceChapterTitle
             // chapter_no is the legacy API identifier; id is the current website reader route.
             val websiteChapterId = chapter.string("id", "chapter_id") ?: chapterNo
             newChapterData(chapterTitle, "$mainUrl/api/v1/chapters/$chapterNo?website_chapter_id=$websiteChapterId")
