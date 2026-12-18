@@ -626,10 +626,8 @@ object AliceSWProvider : MainAPI() {
         if (accessToken.isNullOrBlank()) return ""
         val tokenLiteral = JSONObject.quote(accessToken)
         return """
-            if (localStorage.getItem("access_token") !== $tokenLiteral &&
-                sessionStorage.getItem("__quicknovel_alicesw_auth_bootstrap") !== "1") {
+            if (localStorage.getItem("access_token") !== $tokenLiteral) {
                 localStorage.setItem("access_token", $tokenLiteral);
-                sessionStorage.setItem("__quicknovel_alicesw_auth_bootstrap", "1");
                 window.location.reload();
                 return;
             }
