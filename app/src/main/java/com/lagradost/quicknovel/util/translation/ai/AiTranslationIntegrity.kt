@@ -2,6 +2,9 @@ package com.lagradost.quicknovel.util.translation.ai
 
 /** Pure helpers for translation identity, cache safety and Unicode-safe chunking. */
 internal object AiTranslationIntegrity {
+    fun hasTranslatableContent(paragraphs: List<String>): Boolean =
+        paragraphs.any { it.isNotBlank() }
+
     fun sourceFingerprint(paragraphs: List<String>): String {
         val canonical = buildString {
             append(paragraphs.size).append('|')
