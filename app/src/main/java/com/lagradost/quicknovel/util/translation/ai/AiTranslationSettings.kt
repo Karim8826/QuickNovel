@@ -97,7 +97,7 @@ object AiTranslationSettings {
 
     fun setProviderKeyStatus(context: Context, provider: String, key: String, status: String) {
         require(provider in supportedProviders)
-        require(status in setOf("Active", "Quota exhausted", "Invalid key", "Access denied", "Not checked"))
+        require(status in setOf("Active", "Quota exhausted", "Rate limited", "Capacity unavailable", "Invalid key", "Access denied", "Not checked"))
         val statuses = getProviderKeyStatuses(context, provider).toMutableMap()
         statuses[keyFingerprint(key)] = status
         preferences(context).edit().putString(
