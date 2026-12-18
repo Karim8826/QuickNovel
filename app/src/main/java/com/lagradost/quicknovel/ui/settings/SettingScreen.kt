@@ -747,9 +747,9 @@ private fun buildQuickNovelDiagnosticExport(context: Context, items: List<Logcat
     secrets.filter { it.length >= 4 }.distinct().sortedByDescending { it.length }.forEach { secret ->
         safe = safe.replace(secret, "[REDACTED]")
     }
-    safe = safe.replace(Regex("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+"), "$1[REDACTED]")
+    safe = safe.replace(Regex("""(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]+"""), "$1[REDACTED]")
     safe = safe.replace(
-        Regex("(?i)([\"']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie|password)[\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s,}]+"),
+        Regex("""(?i)(["']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie|password)["']?\s*[:=]\s*["']?)[^"'\s,}]+"""),
         "$1[REDACTED]"
     )
     safe = safe.replace(Regex("AIza[0-9A-Za-z_-]{20,}"), "[REDACTED_API_KEY]")
