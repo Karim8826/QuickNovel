@@ -386,7 +386,7 @@ class AiTranslationManager(context: Context) {
                         if (status == 429) {
                             AiTranslationSettings.setProviderKeyStatus(appContext, provider, selectedKey, "Quota exhausted")
                             throw AiQuotaExceededException(
-                            "$providerName free-tier limit or temporary capacity is exhausted. Check the provider dashboard and retry after its quota resets. QuickNovel never uses paid fallback or rotates keys to bypass quota limits."
+                            "$providerName free-tier limit or temporary capacity is exhausted. Check the provider dashboard and retry after its quota resets. QuickNovel will try another saved key for the same model if available; it never switches to paid usage."
                             )
                         }
                         if (status !in 200..299) {
@@ -403,6 +403,18 @@ class AiTranslationManager(context: Context) {
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (quota: AiQuotaExceededException) {
+                QuickNovelDiagnostics.failure(
+                    "QuickNovelAI",
+                    "ai_key_quota_exhausted",
+                    "provider=$provider model=$model attempt=${attempt + 1}",
+                    quota
+                )
+                // Try each saved key for this same model at most once; never use paid fallback.
+                val tried = attemptedKeys + selectedKey
+                val nextKey = AiTranslationSettings.nextProviderKey(appContext, provider, tried)
+                if (nextKey != null) return request(nextKey, model, prompt, provider, tried)
+                throw quota
             } catch (authentication: AiAuthenticationException) {
                 QuickNovelDiagnostics.failure(
                     "QuickNovelAI",
