@@ -105,7 +105,7 @@ import java.security.MessageDigest
 import java.util.BitSet
 import java.util.Locale
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty
 
@@ -689,7 +689,7 @@ class ReadActivityViewModel : ViewModel() {
     @Volatile private var chapterCachePruneJob: Job? = null
     @Volatile private var activeTtsChapterIndex: Int? = null
 
-    private val requested: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    private val requested: MutableSet<Int> = Collections.synchronizedSet(HashSet())
 
     private val loading: HashSet<Int> = hashSetOf()
     private val chapterData: HashMap<Int, Resource<LiveChapterData>?> = hashMapOf()
