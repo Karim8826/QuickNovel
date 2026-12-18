@@ -5,6 +5,7 @@ on:
     branches:
       - feature/alicesw-provider
       - feature/wtrlab-embedded-login
+      - feature/ai-translation-modes
   workflow_dispatch:
 
 permissions:
