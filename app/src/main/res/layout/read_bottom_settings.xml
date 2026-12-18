@@ -129,8 +129,17 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="15dp"
-                    android:text="@string/google_translate"
+                    android:text="Built-in translation"
+                    android:textStyle="bold"
                     android:textSize="16sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Native Google translation settings"
+                    android:textSize="13sp"
+                    android:alpha="0.75" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -181,6 +190,28 @@
                     android:layout_marginTop="10dp"
                     android:text="@string/online_translate" />
 
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="12dp"
+                    android:background="?attr/colorOutline" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="AI chapter translation"
+                    android:textStyle="bold"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Separate model and language settings. This mode replaces built-in translation."
+                    android:textSize="13sp"
+                    android:alpha="0.75" />
+
                 <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/read_ai_translation_switch"
                     style="@style/WhiteCheckmark"
@@ -188,6 +219,29 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:text="@string/ai_translation_enable" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/read_ai_from"
+                        style="@style/BlackButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Auto detect" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/read_ai_to"
+                        style="@style/BlackButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="English" />
+                </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/read_ai_translation_settings"

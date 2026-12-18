@@ -601,6 +601,15 @@ class ReadActivityViewModel : ViewModel() {
         get() = getKey<Boolean>("ai_translation_enabled", book.id.toString()) ?: false
         set(value) = setKey("ai_translation_enabled", book.id.toString(), value)
 
+    /** AI language preferences are per novel and never reuse the built-in translator's settings. */
+    var aiFromLanguage: String
+        get() = getKey<String>("ai_translation_from", book.id.toString()) ?: AUTO_LANG
+        set(value) = setKey("ai_translation_from", book.id.toString(), value)
+
+    var aiToLanguage: String
+        get() = getKey<String>("ai_translation_to", book.id.toString()) ?: "en"
+        set(value) = setKey("ai_translation_to", book.id.toString(), value)
+
     private val _chapterData: MutableLiveData<ChapterUpdate> =
         MutableLiveData<ChapterUpdate>(null)
     val chapter: LiveData<ChapterUpdate> = _chapterData
@@ -1110,8 +1119,8 @@ class ReadActivityViewModel : ViewModel() {
                 paragraphs = spans.map {
                     if (it.text.getSpans<AsyncDrawableSpan>().isNotEmpty()) "" else it.text.toString()
                 },
-                from = mlFromLanguage,
-                to = mlToLanguage,
+                from = aiFromLanguage,
+                to = aiToLanguage,
                 novelId = book.id.toString(),
                 chapterIndex = chapterIndex,
                 progress = { progress, total ->

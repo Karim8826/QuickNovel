@@ -1369,14 +1369,18 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 }
             }
 
-            binding.readOnlineTranslationSwitch.isChecked = viewModel.currentAgent != TranslatorAgents.OFFLINE
+            binding.readOnlineTranslationSwitch.isChecked =
+                viewModel.currentAgent != TranslatorAgents.OFFLINE && !viewModel.aiTranslationEnabled
             binding.readOnlineTranslationSwitch.setOnCheckedChangeListener { _, isChecked ->
+                if (isChecked && viewModel.aiTranslationEnabled) {
+                    viewModel.aiTranslationEnabled = false
+                    binding.readAiTranslationSwitch.isChecked = false
+                }
                 viewModel.mlTranslationAgent = if (isChecked) TranslatorAgents.ONLINE.name
                 else TranslatorAgents.OFFLINE.name
 
-                //Do not allow automatic detection of the target language; the user should know that themselves (they should know the name of their own language).
-                //It could probably be automated, but I have no idea.
-                if (isChecked == false && viewModel.mlFromLanguage == AUTO_LANG) {
+                // Native translation keeps its own source/target language settings.
+                if (!isChecked && viewModel.mlFromLanguage == AUTO_LANG) {
                     viewModel.mlFromLanguage = "en"
                     binding.readMlFrom.text = ReadActivityViewModel.MLSettings.fromShortToDisplay("en")
                 }
@@ -1390,6 +1394,36 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                     showAiTranslationSettings()
                 } else {
                     viewModel.aiTranslationEnabled = isChecked
+                    if (isChecked) {
+                        // Selecting AI explicitly disables the native online mode.
+                        binding.readOnlineTranslationSwitch.isChecked = false
+                        viewModel.mlTranslationAgent = TranslatorAgents.OFFLINE.name
+                    }
+                }
+            }
+
+            binding.readAiFrom.text = ReadActivityViewModel.MLSettings.fromShortToDisplay(viewModel.aiFromLanguage)
+            binding.readAiTo.text = ReadActivityViewModel.MLSettings.fromShortToDisplay(viewModel.aiToLanguage)
+            binding.readAiFrom.setOnClickListener {
+                val items = ReadActivityViewModel.MLSettings.mapOnlineList
+                showDialog(
+                    items.map { (key, value) -> "${SubtitleHelper.getFlagFromIso(key) ?: "🌐"} $value" },
+                    items.map { it.first }.indexOf(viewModel.aiFromLanguage),
+                    getString(R.string.translate_from), false, {}
+                ) { index ->
+                    viewModel.aiFromLanguage = items[index].first
+                    binding.readAiFrom.text = ReadActivityViewModel.MLSettings.fromShortToDisplay(viewModel.aiFromLanguage)
+                }
+            }
+            binding.readAiTo.setOnClickListener {
+                val items = ReadActivityViewModel.MLSettings.mapList
+                showDialog(
+                    items.map { (key, value) -> "${SubtitleHelper.getFlagFromIso(key) ?: "🌐"} $value" },
+                    items.map { it.first }.indexOf(viewModel.aiToLanguage),
+                    getString(R.string.translate_to), false, {}
+                ) { index ->
+                    viewModel.aiToLanguage = items[index].first
+                    binding.readAiTo.text = ReadActivityViewModel.MLSettings.fromShortToDisplay(viewModel.aiToLanguage)
                 }
             }
             binding.readAiTranslationSettings.setOnClickListener {
@@ -1463,7 +1497,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             val mlSettings = viewModel.mlSettings
 
             if (viewModel.aiTranslationEnabled) {
-                binding.readMlTitle.text = "AI Translation (${if (AiTranslationSettings.getProvider(this@ReadActivity2) == AiTranslationSettings.PROVIDER_COHERE) "Cohere" else "Gemini"})"
+                binding.readMlTitle.text = "AI Translation · ${AiTranslationSettings.getModelDisplayName(AiTranslationSettings.getProvider(this@ReadActivity2))}"
             } else if (mlSettings.isInvalid()) {
                 binding.readMlTitle.setText(R.string.google_translate)
             } else {
