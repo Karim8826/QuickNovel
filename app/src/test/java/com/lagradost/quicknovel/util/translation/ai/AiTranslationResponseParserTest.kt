@@ -37,8 +37,8 @@ class AiTranslationResponseParserTest {
     }
     @Test
     fun parsesCohereNorthSmallTranslateResponse() {
-        val response = """{"finish_reason":"COMPLETE","message":{"content":[{"type":"text","text":"translated paragraph"}]}}"""
-        assertEquals("translated paragraph", AiTranslationResponseParser.parseCohere(response))
+        val response = """{"finish_reason":"COMPLETE","message":{"content":[{"type":"text","text":"first paragraph"},{"type":"text","text":"second paragraph"}]}}"""
+        assertEquals("first paragraph\nsecond paragraph", AiTranslationResponseParser.parseCohere(response))
     }
 
     @Test
