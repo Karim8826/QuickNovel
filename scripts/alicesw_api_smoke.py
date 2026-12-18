@@ -2,6 +2,7 @@
 """Live smoke checks for AliceSW's API and JavaScript-rendered chapter reader."""
 import asyncio
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -228,10 +229,8 @@ async def main():
         raw = item.get("chapter_number") or item.get("display_number") or item.get("order")
         if raw is None:
             raw = item.get("chapter_no") or item.get("id")
-        try:
-            return int(str(raw).strip())
-        except (TypeError, ValueError):
-            return 0
+        match = re.search(r"\d+", str(raw))
+        return int(match.group(0)) if match else 0
 
     chapters = sorted(chapters, key=chapter_order)
     sample = [
