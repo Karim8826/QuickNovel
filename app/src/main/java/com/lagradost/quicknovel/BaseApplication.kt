@@ -21,10 +21,16 @@ class BaseApplication : Application(), SingletonImageLoader.Factory, Configurati
 
     override fun onCreate() {
         super.onCreate()
+        QuickNovelDiagnostics.initialize(applicationContext)
         previousUncaughtHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             QuickNovelDiagnostics.uncaught(thread.name, error)
-            previousUncaughtHandler?.uncaughtException(thread, error)
+            if (previousUncaughtHandler != null) {
+                previousUncaughtHandler?.uncaughtException(thread, error)
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
         }
     }
 
