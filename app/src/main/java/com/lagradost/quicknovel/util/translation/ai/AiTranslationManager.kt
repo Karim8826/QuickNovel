@@ -22,7 +22,7 @@ internal data class AiNovelContext(
     val chapterHashes: MutableMap<String, String> = mutableMapOf()
 )
 
-/** Lightweight Gemini REST client, created only when the reader's AI option is enabled. */
+/** Lightweight multi-provider AI translation client, created only when the reader's AI option is enabled. */
 class AiTranslationManager(context: Context) {
     private val appContext = context.applicationContext
     private val contextDirectory = File(appContext.filesDir, "ai_translation_context")
@@ -123,6 +123,12 @@ class AiTranslationManager(context: Context) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (analysisError: Exception) {
+                QuickNovelDiagnostics.failure(
+                    "QuickNovelAI",
+                    "context_analysis_failed",
+                    "provider=$provider model=$model chapterIndex=$chapterIndex cachedTranslationAvailable=${cachedBeforeAnalysis != null}",
+                    analysisError
+                )
                 // Analysis is optional when a complete translation is already cached.
                 if (cachedBeforeAnalysis == null) throw analysisError
             }
@@ -287,10 +293,19 @@ class AiTranslationManager(context: Context) {
         val response = request(apiKey, model, prompt, provider)
         val root = try {
             DataStore.mapper.readTree(response)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            QuickNovelDiagnostics.failure(
+                "QuickNovelAI",
+                "context_analysis_invalid_json",
+                "provider=$provider model=$model chapterIndex=$chapterIndex exceptionType=${error.javaClass.simpleName}",
+                error
+            )
             return false
         }
-        if (root == null || !root.isObject) return false
+        if (root == null || !root.isObject) {
+            QuickNovelDiagnostics.event("context_analysis_invalid_shape", "provider=$provider model=$model chapterIndex=$chapterIndex")
+            return false
+        }
 
         val summary = root.path("summary").asText("").trim()
         val additions = mutableListOf<Pair<String, String>>()
@@ -514,7 +529,13 @@ class AiTranslationManager(context: Context) {
         contextDirectory.mkdirs()
         val file = File(contextDirectory, "${sha256(novelId)}.json")
         if (file.exists()) DataStore.mapper.readValue(file, AiNovelContext::class.java) else AiNovelContext()
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        QuickNovelDiagnostics.failure(
+            "QuickNovelAI",
+            "novel_context_read_failed",
+            "contextFile=${sha256(novelId)}.json",
+            error
+        )
         AiNovelContext()
     }
 
@@ -541,7 +562,13 @@ class AiTranslationManager(context: Context) {
                     values.takeIf { AiTranslationIntegrity.isValidCachedTranslation(sourceParagraphs, it) }
                 }
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            QuickNovelDiagnostics.failure(
+                "QuickNovelAI",
+                "translation_cache_read_failed",
+                "cacheFile=${file.name}",
+                error
+            )
             null
         }
     }
@@ -561,7 +588,13 @@ class AiTranslationManager(context: Context) {
                 }.toMutableList()
             }
         }
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        QuickNovelDiagnostics.failure(
+            "QuickNovelAI",
+            "partial_translation_cache_read_failed",
+            "cacheFile=${file.name}",
+            error
+        )
         null
     }
 
