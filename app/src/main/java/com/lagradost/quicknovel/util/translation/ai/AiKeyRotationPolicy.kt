@@ -10,9 +10,16 @@ internal object AiKeyRotationPolicy {
         SERVER_ERROR
     }
 
-    fun shouldRotate(automaticRotationEnabled: Boolean, trigger: Trigger): Boolean =
-        automaticRotationEnabled && (
-            trigger == Trigger.QUOTA_EXHAUSTED ||
-                trigger == Trigger.AUTHENTICATION_REJECTED
-            )
+    fun shouldRotate(
+        automaticRotationEnabled: Boolean,
+        provider: String,
+        trigger: Trigger
+    ): Boolean {
+        if (!automaticRotationEnabled) return false
+        if (trigger == Trigger.QUOTA_EXHAUSTED &&
+            provider == AiTranslationSettings.PROVIDER_CLOUDFLARE
+        ) return false // Workers AI daily allowance belongs to the account, not the API token.
+        return trigger == Trigger.QUOTA_EXHAUSTED ||
+            trigger == Trigger.AUTHENTICATION_REJECTED
+    }
 }
