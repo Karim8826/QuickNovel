@@ -676,6 +676,24 @@ object SettingScreen : SearchableSettings {
                             Text("Open official ${AiTranslationSettings.getProviderDisplayName(provider)} setup page")
                         }
                     }
+                    val selectedKeys = AiTranslationSettings.getProviderKeys(context, provider)
+                    val activeIndex = AiTranslationSettings.getActiveProviderKeyIndex(context, provider)
+                    if (selectedKeys.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Saved API keys", style = MaterialTheme.typography.titleSmall)
+                        selectedKeys.forEachIndexed { index, key ->
+                            val status = AiTranslationSettings.getProviderKeyStatus(context, provider, key)
+                            val label = "Key ${index + 1} · ••••${key.takeLast(4)}"
+                            Text(
+                                "${if (index == activeIndex) "● Selected" else "○ Saved"}  $label — $status",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (status == "Quota exhausted" || status == "Invalid key" || status == "Access denied")
+                                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text("Add keys on separate lines. Remove a key by deleting its line. There is no app-imposed key count limit.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     Text(
                         when (provider) {
                             AiTranslationSettings.PROVIDER_GROQ -> "Free-plan limits apply, but this model is Preview and can change. Do not use it if your Groq account is configured for paid usage and you have not checked its pricing."
@@ -694,10 +712,7 @@ object SettingScreen : SearchableSettings {
                         AiTranslationSettings.PROVIDER_GROQ to AiTranslationSettings.normalizeKeys(groqKeys.lines()),
                         AiTranslationSettings.PROVIDER_CLOUDFLARE to AiTranslationSettings.normalizeKeys(cloudflareKeys.lines())
                     )
-                    val tooMany = keySets.firstOrNull { it.second.size > AiTranslationSettings.MAX_KEYS_PER_PROVIDER }
                     when {
-                        tooMany != null -> validationError =
-                            "${AiTranslationSettings.getProviderDisplayName(tooMany.first)}: enter at most 3 unique keys."
                         provider == AiTranslationSettings.PROVIDER_CLOUDFLARE && cloudflareAccountId.isBlank() ->
                             validationError = "Enter the Cloudflare Account ID as well as an API token."
                         provider == AiTranslationSettings.PROVIDER_CLOUDFLARE && !cloudflareAccountId.matches(Regex("[a-fA-F0-9]{32}")) ->
