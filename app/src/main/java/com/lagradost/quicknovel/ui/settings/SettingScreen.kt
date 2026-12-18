@@ -686,7 +686,8 @@ object SettingScreen : SearchableSettings {
                         Text("Saved API keys", style = MaterialTheme.typography.titleSmall)
                         selectedKeys.forEachIndexed { index, key ->
                             val status = AiTranslationSettings.getProviderKeyStatus(context, provider, key)
-                            val label = "Key ${index + 1} · ••••${key.takeLast(4)}"
+                            val keySuffix = if (key.length >= 4) key.takeLast(4) else "••••"
+                            val label = "Key ${index + 1} · ••••$keySuffix"
                             Text(
                                 "$label — $status",
                                 style = MaterialTheme.typography.bodySmall,
