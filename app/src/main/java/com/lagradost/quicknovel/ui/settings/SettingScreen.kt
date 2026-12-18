@@ -493,6 +493,9 @@ object SettingScreen : SearchableSettings {
     val context = LocalContext.current
     var showDialog by remember { mutableStateOf(false) }
     var provider by remember { mutableStateOf(AiTranslationSettings.getProvider(context)) }
+    var activeKeyIndex by remember(provider) {
+        mutableStateOf(AiTranslationSettings.getActiveProviderKeyIndex(context, provider))
+    }
     var geminiKeys by remember { mutableStateOf(AiTranslationSettings.getKeys(context).joinToString("\n")) }
     var cohereKeys by remember { mutableStateOf(AiTranslationSettings.getCohereKeys(context).joinToString("\n")) }
     var groqKeys by remember { mutableStateOf(AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_GROQ).joinToString("\n")) }
@@ -503,6 +506,7 @@ object SettingScreen : SearchableSettings {
 
     fun reloadValues() {
         provider = AiTranslationSettings.getProvider(context)
+        activeKeyIndex = AiTranslationSettings.getActiveProviderKeyIndex(context, provider)
         geminiKeys = AiTranslationSettings.getKeys(context).joinToString("\n")
         cohereKeys = AiTranslationSettings.getCohereKeys(context).joinToString("\n")
         groqKeys = AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_GROQ).joinToString("\n")
@@ -677,7 +681,6 @@ object SettingScreen : SearchableSettings {
                         }
                     }
                     val selectedKeys = AiTranslationSettings.getProviderKeys(context, provider)
-                    val activeIndex = AiTranslationSettings.getActiveProviderKeyIndex(context, provider)
                     if (selectedKeys.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         Text("Saved API keys", style = MaterialTheme.typography.titleSmall)
@@ -685,11 +688,20 @@ object SettingScreen : SearchableSettings {
                             val status = AiTranslationSettings.getProviderKeyStatus(context, provider, key)
                             val label = "Key ${index + 1} · ••••${key.takeLast(4)}"
                             Text(
-                                "${if (index == activeIndex) "● Selected" else "○ Saved"}  $label — $status",
+                                "$label — $status",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (status == "Quota exhausted" || status == "Invalid key" || status == "Access denied")
                                     MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                             )
+                            TextButton(
+                                enabled = index != activeKeyIndex,
+                                onClick = {
+                                    AiTranslationSettings.setActiveProviderKeyIndex(context, provider, index)
+                                    activeKeyIndex = index
+                                }
+                            ) {
+                                Text(if (index == activeKeyIndex) "● Active for next request" else "Make this key active")
+                            }
                         }
                         Text("Add keys on separate lines. Remove a key by deleting its line. There is no app-imposed key count limit.",
                             style = MaterialTheme.typography.bodySmall)
