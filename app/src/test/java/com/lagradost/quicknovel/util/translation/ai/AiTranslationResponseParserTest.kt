@@ -35,4 +35,32 @@ class AiTranslationResponseParserTest {
         assertTrue(missing?.message?.contains("no chat completion choices") == true)
         assertTrue(empty?.message?.contains("no text output") == true)
     }
+    @Test
+    fun parsesCohereNorthSmallTranslateResponse() {
+        val response = """{"finish_reason":"COMPLETE","message":{"content":[{"type":"text","text":"translated paragraph"}]}}"""
+        assertEquals("translated paragraph", AiTranslationResponseParser.parseCohere(response))
+    }
+
+    @Test
+    fun rejectsIncompleteCohereResponse() {
+        val response = """{"finish_reason":"MAX_TOKENS","message":{"content":[{"type":"text","text":"partial"}]}}"""
+        val error = runCatching { AiTranslationResponseParser.parseCohere(response) }.exceptionOrNull()
+        assertTrue(error?.message?.contains("output token limit") == true)
+    }
+
+    @Test
+    fun parsesGeminiInteractionsOutputTextAndModelOutputSteps() {
+        val direct = """{"status":"completed","output_text":"direct translation"}"""
+        val steps = """{"status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"step translation"}]}]}"""
+        assertEquals("direct translation", AiTranslationResponseParser.parseGemini(direct))
+        assertEquals("step translation", AiTranslationResponseParser.parseGemini(steps))
+    }
+
+    @Test
+    fun rejectsIncompleteGeminiInteraction() {
+        val response = """{"status":"in_progress","output_text":"partial"}"""
+        val error = runCatching { AiTranslationResponseParser.parseGemini(response) }.exceptionOrNull()
+        assertTrue(error?.message?.contains("incomplete response") == true)
+    }
+
 }
