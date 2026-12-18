@@ -1,5 +1,6 @@
 package com.lagradost.quicknovel.ui.settings
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -724,6 +725,39 @@ object SettingScreen : SearchableSettings {
     }
 }
 
+
+private fun buildQuickNovelDiagnosticExport(context: Context, items: List<LogcatItem>): String {
+    val secrets = listOf(
+        AiTranslationSettings.PROVIDER_GEMINI,
+        AiTranslationSettings.PROVIDER_COHERE,
+        AiTranslationSettings.PROVIDER_GROQ,
+        AiTranslationSettings.PROVIDER_CLOUDFLARE
+    ).flatMap { AiTranslationSettings.getProviderKeys(context, it) } +
+        AiTranslationSettings.getCloudflareAccountId(context)
+    val raw = buildString {
+        append("=== QuickNovel diagnostic export ===\\n")
+        append("appVersion=${BuildConfig.VERSION_NAME} sdk=${Build.VERSION.SDK_INT} device=${Build.MANUFACTURER} ${Build.MODEL}\\n")
+        append("capturedAt=${SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())}\\n")
+        append("=== QuickNovel diagnostic history (survives app restarts) ===\\n")
+        append(QuickNovelDiagnostics.readPersistentLog())
+        append("\\n=== Current app-process Logcat ===\\n")
+        append(items.joinToString(separator = "\\n\\n") { it.toString() })
+    }
+    var safe = raw
+    secrets.filter { it.length >= 4 }.distinct().sortedByDescending { it.length }.forEach { secret ->
+        safe = safe.replace(secret, "[REDACTED]")
+    }
+    safe = safe.replace(Regex("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+"), "$1[REDACTED]")
+    safe = safe.replace(
+        Regex("(?i)([\"']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie|password)[\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s,}]+"),
+        "$1[REDACTED]"
+    )
+    safe = safe.replace(Regex("AIza[0-9A-Za-z_-]{20,}"), "[REDACTED_API_KEY]")
+    safe = safe.replace(Regex("gsk_[A-Za-z0-9]{20,}"), "[REDACTED_API_KEY]")
+    safe = safe.replace(Regex("sk-[A-Za-z0-9_-]{20,}"), "[REDACTED_API_KEY]")
+    return safe
+}
+
 @Composable
 fun LogcatDialog(dismiss: () -> Unit) {
 
@@ -782,13 +816,9 @@ fun LogcatDialog(dismiss: () -> Unit) {
                                 val stream = file.openOutputStream(append = false)
                                     ?: throw ErrorLoadingException("Unable to create stream")
 
-                                stream.bufferedWriter()
-                                    .use { writer ->
-                                        list.value.forEach {
-                                            writer.write(it.toString())
-                                            writer.write("\n\n")
-                                        }
-                                    }
+                                stream.bufferedWriter().use { writer ->
+                                    writer.write(buildQuickNovelDiagnosticExport(context, list.value))
+                                }
                                 dismiss()
                                 showToast(
                                     txt(
@@ -810,13 +840,7 @@ fun LogcatDialog(dismiss: () -> Unit) {
                 onClick = {
                     clipboardHelper(
                         txt("Logcat"),
-                        "=== QuickNovel diagnostic export ===\n" +
-                            "appVersion=${BuildConfig.VERSION_NAME} sdk=${Build.VERSION.SDK_INT} device=${Build.MANUFACTURER} ${Build.MODEL}\n" +
-                            "capturedAt=${SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())}\n" +
-                            "=== QuickNovel diagnostic history (survives app restarts) ===\n" +
-                            QuickNovelDiagnostics.readPersistentLog() +
-                            "\n=== Current app-process Logcat ===\n" +
-                            list.value.joinToString(separator = "\n\n") { it.toString() }
+                        buildQuickNovelDiagnosticExport(context, list.value)
                     )
                 }
             )
