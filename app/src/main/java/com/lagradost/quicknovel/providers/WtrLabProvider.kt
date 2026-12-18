@@ -194,7 +194,7 @@ object WtrLabProvider : MainAPI() {
 
     internal fun searchPageUrl(query: String, page: Int): String {
         val encodedQuery = URLEncoder.encode(query, "UTF-8")
-        return "$mainUrl/en/novel-finder?q=$encodedQuery&page=$page"
+        return "$mainUrl/en/novel-finder?text=$encodedQuery&page=$page"
     }
 
     override suspend fun search(query: String): List<SearchResponse> {

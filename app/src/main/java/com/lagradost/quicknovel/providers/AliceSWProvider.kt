@@ -196,6 +196,35 @@ object AliceSWProvider : MainAPI() {
         }
     }
 
+    /** Translate chapter titles quickly without the slow offline-model fallback. */
+    private suspend fun translateChapterTitlesFast(values: List<String>): Map<String, String> {
+        val chinese = values.distinct().filter { value -> value.any { it in '\u4E00'..'\u9FFF' } }
+        if (chinese.isEmpty()) return emptyMap()
+
+        return translationMutex.withLock {
+            val missing = chinese.filterNot { translationCache.containsKey(it) }
+            if (missing.isNotEmpty()) {
+                val translated = try {
+                    withTimeoutOrNull(8_000L) {
+                        missing.chunked(30).flatMap { batch ->
+                            GoogleTranslateOnline.onlineTranslate(batch, "zh", "en") { _, _ -> }.orEmpty()
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                missing.forEachIndexed { index, original ->
+                    val result = translated?.getOrNull(index)?.takeIf { text ->
+                        text.isNotBlank() && text.none { it in '\u4E00'..'\u9FFF' }
+                    }
+                    if (result != null) translationCache[original] = result
+                }
+            }
+            chinese.mapNotNull { original -> translationCache[original]?.let { original to it } }.toMap()
+        }
+    }
     private fun translated(value: String?, translations: Map<String, String>): String? =
         value?.let { source ->
             (translations[source] ?: source).takeUnless { result ->
@@ -338,7 +367,7 @@ object AliceSWProvider : MainAPI() {
             ?: throw ErrorLoadingException("AliceSW did not return a book title")
 
         val chaptersRoot = parseJson<JsonNode>(
-            app.get("$mainUrl/api/v1/books/$id/chapters", headers = authHeaders(), timeout = 180).text
+            app.get("$mainUrl/api/v1/books/$id/chapters", headers = authHeaders(), timeout = 35).text
         )
         val chapterData = chaptersRoot.field("data") ?: chaptersRoot
         val chapterNodes = when {
@@ -356,18 +385,18 @@ object AliceSWProvider : MainAPI() {
         val originalCategory = book.field("category")?.string("name", "title")
         val originalTags = tagStrings(book)
         val translations = translateMetadata(
-            listOfNotNull(originalTitle, originalAuthor, originalSynopsis, originalCategory) +
-                originalTags + originalChapterTitles
+            listOfNotNull(originalTitle, originalAuthor, originalSynopsis, originalCategory) + originalTags
         )
+        // Chapter-title translation is best-effort and tightly time-bounded. Do not
+        // let an offline model download or a slow translation service hold the reader open.
+        val chapterTranslations = translateChapterTitlesFast(originalChapterTitles)
 
         val title = translated(originalTitle, translations)
             ?: throw ErrorLoadingException("AliceSW title translation failed. Check your connection and retry.")
         val chapters = chapterNodes.mapNotNull { chapter ->
             val chapterNo = chapter.string("chapter_no", "chapter_number", "id") ?: return@mapNotNull null
-            val chapterTitle = translated(
-                chapter.string("display_title", "title", "name") ?: "Chapter $chapterNo",
-                translations
-            ) ?: "Chapter $chapterNo"
+            val sourceChapterTitle = chapter.string("display_title", "title", "name") ?: "Chapter $chapterNo"
+            val chapterTitle = translated(sourceChapterTitle, chapterTranslations) ?: sourceChapterTitle
             // chapter_no is the legacy API identifier; id is the current website reader route.
             val websiteChapterId = chapter.string("id", "chapter_id") ?: chapterNo
             newChapterData(chapterTitle, "$mainUrl/api/v1/chapters/$chapterNo?website_chapter_id=$websiteChapterId")
@@ -517,6 +546,8 @@ object AliceSWProvider : MainAPI() {
      * reader page remains available. Use the public reader page as a fallback only
      * after an API access-denied response; the API remains the preferred path.
      */
+    internal fun isGuestLoginRequired(httpCode: Int, errorCode: String): Boolean =
+        httpCode == 401 && errorCode.contains("GUEST_LOGIN_REQUIRED", ignoreCase = true)
     internal fun isWebsiteAccessGate(text: String): Boolean {
         val normalized = text.lowercase()
         return listOf(
@@ -591,7 +622,7 @@ object AliceSWProvider : MainAPI() {
     }
 
     private suspend fun loadWebsiteChapter(chapterId: String): String {
-        val websiteUrl = "https://www.alicesw.com/read/$chapterId"
+        val websiteUrl = "$mainUrl/read/$chapterId"
         Log.i("AliceSWProvider", "website_fallback_start chapterId=$chapterId")
         val script = """
             (function() {
@@ -669,15 +700,20 @@ object AliceSWProvider : MainAPI() {
         } catch (e: Exception) {
             throw ErrorLoadingException("Unable to reach AliceSW chapter API: ${e.message ?: "network error"}")
         }
-        if (response.code in setOf(401, 403) && authenticatedHeaders.containsKey("Authorization")) {
-            Log.w("AliceSWProvider", "authenticated_chapter_request_denied http=${response.code}; retrying public chapter endpoint")
-            response = try {
-                app.get(url, headers = requestHeaders, timeout = 30)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (retryError: Exception) {
-                Log.e("AliceSWProvider", "public_chapter_retry_failed type=${retryError::class.java.simpleName} message=${retryError.message}", retryError)
-                response
+        // Refresh a rejected token once, then retry with Authorization intact.
+        // Never retry as a guest: AliceSW requires login beyond its three-chapter preview.
+        if (response.code == 401 && authenticatedHeaders.containsKey("Authorization")) {
+            val context = MainActivity.appContext()
+            val refreshedToken = context?.let { AliceSWAuth.refresh(it) }
+            if (!refreshedToken.isNullOrBlank()) {
+                Log.i("AliceSWProvider", "chapter_token_refresh_retry chapterId=$apiChapterId")
+                response = app.get(
+                    url,
+                    headers = authenticatedHeaders + ("Authorization" to "Bearer $refreshedToken"),
+                    timeout = 20
+                )
+            } else {
+                Log.w("AliceSWProvider", "chapter_token_refresh_unavailable chapterId=$apiChapterId")
             }
         }
         val responseText = response.text
@@ -700,30 +736,17 @@ object AliceSWProvider : MainAPI() {
         if (paid) {
             return "<p>🔒 This AliceSW chapter is locked or paid. Unlock it on AliceSW before reading it here.</p>"
         }
-        // A newly stored JWT can be accepted by the book endpoint but rejected by
-        // the legacy chapter endpoint with an empty payload. Retry public chapters
-        // without Authorization before falling back to the website reader.
-        if (response.isSuccessful && authenticatedHeaders.containsKey("Authorization") &&
-            data?.string("content").isNullOrBlank()
-        ) {
-            Log.w("AliceSWProvider", "authenticated_chapter_response_empty; retrying without Authorization")
-            val publicRetry = try {
-                app.get(url, headers = requestHeaders, timeout = 30)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (retryError: Exception) {
-                Log.e("AliceSWProvider", "empty_chapter_public_retry_failed type=${retryError::class.java.simpleName}", retryError)
-                null
+        if (loginRequired || isGuestLoginRequired(response.code, errorCode)) {
+            val detail = if (authenticatedHeaders.containsKey("Authorization")) {
+                "AliceSW rejected the signed-in session for this chapter. Refresh your AliceSW login in Settings and try again."
+            } else {
+                "This AliceSW chapter is beyond the three-chapter guest preview. Sign in to AliceSW in QuickNovel Settings to read it."
             }
-            if (publicRetry != null && publicRetry.isSuccessful) {
-                val publicRoot = runCatching { parseJson<JsonNode>(publicRetry.text) }.getOrNull()
-                val publicData = publicRoot?.get("data")?.takeUnless { it.isNull } ?: publicRoot
-                val publicContent = publicData?.string("content")?.takeIf { it.isNotBlank() }
-                if (publicContent != null) {
-                    Log.i("AliceSWProvider", "public_chapter_retry_success chapterId=$apiChapterId chars=${publicContent.length}")
-                    return publicContent
-                }
-            }
+            throw ErrorLoadingException(detail)
+        }
+        // Do not retry a successful-but-empty authenticated response as a guest.
+        if (response.isSuccessful && data?.string("content").isNullOrBlank()) {
+            Log.w("AliceSWProvider", "chapter_api_success_empty_content chapterId=$apiChapterId")
         }
         if (!response.isSuccessful && response.code in setOf(401, 403)) {
             val chapterId = websiteChapterId.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }

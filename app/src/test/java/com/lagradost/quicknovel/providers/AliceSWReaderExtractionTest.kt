@@ -6,6 +6,13 @@ import org.junit.Test
 
 class AliceSWReaderExtractionTest {
     @Test
+    fun guestPreviewLimitIsRecognizedExplicitly() {
+        assertTrue(AliceSWProvider.isGuestLoginRequired(401, "GUEST_LOGIN_REQUIRED"))
+        assertTrue(!AliceSWProvider.isGuestLoginRequired(401, "INVALID_TOKEN"))
+        assertTrue(!AliceSWProvider.isGuestLoginRequired(403, "CHAPTER_LOCKED"))
+    }
+
+    @Test
     fun extractsParagraphsFromClientRenderedChapterContainer() {
         val html = """
             <html><body>
