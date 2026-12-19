@@ -195,6 +195,7 @@ data class WaitOrCancel(
 object BookDownloader2Helper {
     const val IMPORT_SOURCE = "Download"
     const val IMPORT_SOURCE_PDF = "importsourcepdf"
+    const val AI_IMPORT_SOURCE = "AI EPUB"
     private val fs = File.separatorChar
     private const val reservedChars = "|\\?*<\":>+[]/'"
 

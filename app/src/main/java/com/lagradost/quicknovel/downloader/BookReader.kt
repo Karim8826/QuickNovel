@@ -289,7 +289,8 @@ object BookReader {
         options: GenerationOptions,
         handle: BookHandle,
     ) = withContext(Dispatchers.IO) {
-        val file = FileHelper.epub.createFile(activity, response.name)
+        val outputName = if (response.apiName == AI_IMPORT_SOURCE) "ai_${response.name}" else response.name
+        val file = FileHelper.epub.createFile(activity, outputName)
             ?: throw ErrorLoadingException("Unable to create file")
         val writeStream = file.openOutputStream(append = false)
             ?: throw ErrorLoadingException("Unable to open input stream")

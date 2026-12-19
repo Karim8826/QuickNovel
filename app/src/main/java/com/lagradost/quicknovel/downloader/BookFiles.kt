@@ -11,6 +11,7 @@ import com.lagradost.quicknovel.BaseApplication.Companion.removeKey
 import com.lagradost.quicknovel.BaseApplication.Companion.setKey
 import com.lagradost.quicknovel.BookDownloader2
 import com.lagradost.quicknovel.BookDownloader2.LOCAL_EPUB
+import com.lagradost.quicknovel.BookDownloader2Helper.AI_IMPORT_SOURCE
 import com.lagradost.quicknovel.BookDownloader2Helper.decodeSafeBitmap
 import com.lagradost.quicknovel.DOWNLOAD_EPUB_LAST_ACCESS
 import com.lagradost.quicknovel.DOWNLOAD_EPUB_SIZE
@@ -105,7 +106,10 @@ data class BookFileHandle(
 
     fun tmpFile(suffix: String): File = File.createTempFile("tmp", suffix, cacheDir)
     fun directoryFile(): File = File(fileDir, directory())
-    fun localEpubFile(): File = File(directoryFile(), LOCAL_EPUB)
+    fun localEpubFile(): File = File(
+        directoryFile(),
+        if (apiName == AI_IMPORT_SOURCE) "ai_${sanitizeFilename(name).ifBlank { "novel" }}.epub" else LOCAL_EPUB
+    )
     fun chapterFile(index: Int): File = File(directoryFile(), "$index.txt")
     fun posterFile() = File(directoryFile(), filenameImage())
     fun pdfImage(page: Int, index: Int) = File(directoryFile(), "pdf_img_${page}_${index}.jpg")

@@ -1,0 +1,227 @@
+package com.lagradost.quicknovel
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.lagradost.quicknovel.downloader.AiTranslationEpubManager
+import com.lagradost.quicknovel.providers.AliceSWProvider
+import com.lagradost.quicknovel.util.QuickNovelDiagnostics
+import com.lagradost.quicknovel.util.translation.ai.AiTranslationManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import org.jsoup.Jsoup
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
+import kotlin.math.abs
+
+/** Persistent, resumable batch translation. Chapter checkpoints survive worker/process restarts. */
+class AliceSWAiExportWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    companion object {
+        private const val KEY_BOOK_URL = "alice_sw_book_url"
+        private const val KEY_START = "alice_sw_start_index"
+        private const val KEY_END = "alice_sw_end_exclusive"
+        private const val CHANNEL_ID = "alicesw_ai_epub"
+        private const val TAG = "alicesw-ai-epub"
+
+        fun enqueue(context: Context, bookUrl: String, startIndex: Int, endExclusive: Int) {
+            val request = OneTimeWorkRequestBuilder<AliceSWAiExportWorker>()
+                .setInputData(
+                    Data.Builder()
+                        .putString(KEY_BOOK_URL, bookUrl)
+                        .putInt(KEY_START, startIndex)
+                        .putInt(KEY_END, endExclusive)
+                        .build()
+                )
+                .setConstraints(
+                    Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+                )
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .addTag(TAG)
+                .build()
+            val uniqueName = "alicesw-ai-epub-${bookUrl.hashCode().toUInt().toString(16)}"
+            WorkManager.getInstance(context.applicationContext)
+                .enqueueUniqueWork(uniqueName, ExistingWorkPolicy.KEEP, request)
+        }
+    }
+
+    private val notificationId = abs(id.hashCode()).coerceAtLeast(1)
+    private val notifications by lazy {
+        applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    }
+
+    override suspend fun doWork(): Result {
+        val bookUrl = inputData.getString(KEY_BOOK_URL) ?: return Result.failure()
+        val startIndex = inputData.getInt(KEY_START, 0).coerceAtLeast(0)
+        val endExclusive = inputData.getInt(KEY_END, -1)
+
+        return try {
+            val book = AliceSWProvider.loadExportBook(bookUrl)
+            val end = if (endExclusive < 0) book.chapters.size else endExclusive.coerceAtMost(book.chapters.size)
+            val start = startIndex.coerceAtMost(book.chapters.size)
+            if (start >= end) throw IllegalArgumentException("The selected chapter range is empty.")
+            val selected = start until end
+            val bookId = Regex("/books/(\\d+)").find(bookUrl)?.groupValues?.get(1) ?: bookUrl.hashCode().toString()
+            val translator = AiTranslationManager(applicationContext)
+            updateForeground(book.title, "Preparing ${selected.count()} chapters", 0, selected.count())
+
+            var completed = 0
+            for (index in selected) {
+                coroutineContext.ensureActive()
+                val chapter = book.chapters[index]
+                if (!AiTranslationEpubManager.hasTranslatedChapter(applicationContext, book, index)) {
+                    val html = fetchChapterWithRetry(chapter.url)
+                    val paragraphs = extractParagraphs(html)
+                    if (paragraphs.isEmpty()) throw IllegalStateException("Chapter ${index + 1} contained no readable paragraphs.")
+                    val translated = translator.translate(
+                        paragraphs = paragraphs,
+                        from = book.language.ifBlank { "zh" },
+                        to = "en",
+                        novelId = "alicesw-$bookId",
+                        chapterIndex = index,
+                        progress = { part, total ->
+                            setProgress(
+                                Data.Builder()
+                                    .putInt("chapter", index + 1)
+                                    .putInt("translation_part", part)
+                                    .putInt("translation_parts", total)
+                                    .build()
+                            )
+                        }
+                    )
+                    if (translated.size != paragraphs.size ||
+                        paragraphs.indices.any { paragraphs[it].isNotBlank() && translated[it].isBlank() }
+                    ) {
+                        throw IllegalStateException("AI translation returned incomplete paragraphs for chapter ${index + 1}. Retry this export.")
+                    }
+                    AiTranslationEpubManager.saveExportTranslatedChapter(
+                        context = applicationContext,
+                        book = book,
+                        sourceUrl = bookUrl,
+                        chapterIndex = index,
+                        chapterTitle = chapter.title,
+                        translatedParagraphs = translated
+                    )
+                }
+                completed++
+                updateForeground(
+                    book.title,
+                    "Saved chapter ${index + 1} of ${book.chapters.size}",
+                    completed,
+                    selected.count()
+                )
+                setProgress(
+                    Data.Builder()
+                        .putInt("completed", completed)
+                        .putInt("total", selected.count())
+                        .putInt("current_chapter", index + 1)
+                        .build()
+                )
+            }
+
+            AiTranslationEpubManager.finalizeExport(applicationContext, book, bookUrl)
+            QuickNovelDiagnostics.event(
+                "alice_sw_ai_epub_complete",
+                "book=${book.title} selectedChapters=${selected.count()} completed=$completed"
+            )
+            Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            QuickNovelDiagnostics.failure(
+                tag = "QuickNovelAI",
+                operation = "alice_sw_ai_epub_failed",
+                details = "attempt=$runAttemptCount",
+                error = error
+            )
+            val message = error.message.orEmpty()
+            val permanent = listOf(
+                "sign in", "signed-in", "locked or paid", "unlock", "add an api key",
+                "no usable api keys", "invalid key", "quota exhausted", "access denied",
+                "selected api key", "invalid alicesw book", "selected chapter range is empty"
+            ).any { message.contains(it, ignoreCase = true) }
+            if (permanent || runAttemptCount >= 5) {
+                Result.failure(Data.Builder().putString("error", message).build())
+            } else {
+                Result.retry()
+            }
+        }
+    }
+
+    private suspend fun fetchChapterWithRetry(url: String): String {
+        var last: Throwable? = null
+        repeat(3) { attempt ->
+            try {
+                return AliceSWProvider.loadExportChapter(url)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                last = error
+                val message = error.message.orEmpty()
+                if (listOf("sign in", "signed-in", "locked or paid", "unlock").any {
+                    message.contains(it, ignoreCase = true)
+                }) throw error
+                if (attempt < 2) delay(700L * (attempt + 1))
+            }
+        }
+        throw last ?: IllegalStateException("AliceSW chapter fetch failed.")
+    }
+
+    private fun extractParagraphs(html: String): List<String> {
+        val document = Jsoup.parseBodyFragment(html)
+        document.select("script,style,iframe,form,button,input,textarea,select,noscript,svg,canvas,video,audio").remove()
+        val paragraphs = document.select("p").map { it.text().trim() }.filter { it.isNotBlank() }
+        if (paragraphs.isNotEmpty()) return paragraphs
+        val blocks = document.body().children().map { it.text().trim() }.filter { it.isNotBlank() }
+        if (blocks.isNotEmpty()) return blocks
+        return document.body().wholeText()
+            .split(Regex("\\n+"))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .ifEmpty { listOf(document.body().text().trim()).filter { it.isNotBlank() } }
+    }
+
+    private suspend fun updateForeground(title: String, status: String, progress: Int, total: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notifications.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "AI EPUB translation", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_baseline_menu_book_24)
+            .setContentTitle("AI EPUB: $title")
+            .setContentText(status)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setProgress(total.coerceAtLeast(1), progress.coerceIn(0, total.coerceAtLeast(1)), false)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Cancel",
+                WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
+            )
+            .build()
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(notificationId, notification)
+        }
+        setForeground(info)
+    }
+}

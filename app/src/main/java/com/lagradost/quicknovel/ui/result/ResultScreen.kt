@@ -731,6 +731,24 @@ object ResultScreen {
                                 }
                             }
                             TextIcon(
+                                "AI EPUB",
+                                R.drawable.translate_24px,
+                            ) {
+                                activity?.let { host ->
+                                    host.startActivity(
+                                        Intent(host, com.lagradost.quicknovel.AliceSWAiExportActivity::class.java)
+                                            .putExtra(
+                                                com.lagradost.quicknovel.AliceSWAiExportActivity.EXTRA_BOOK_URL,
+                                                response.url
+                                            )
+                                            .putExtra(
+                                                com.lagradost.quicknovel.AliceSWAiExportActivity.EXTRA_BOOK_TITLE,
+                                                response.name
+                                            )
+                                    )
+                                }
+                            }
+                            TextIcon(
                                 stringResource(R.string.result_share),
                                 R.drawable.ic_outline_share_24,
                             ) {

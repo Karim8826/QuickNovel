@@ -8,6 +8,7 @@ import com.lagradost.quicknovel.BaseApplication.Companion.setKey
 import com.lagradost.quicknovel.BookDownloader2
 import com.lagradost.quicknovel.BookDownloader2.bookmarkChanged
 import com.lagradost.quicknovel.BookDownloader2Helper
+import com.lagradost.quicknovel.BookDownloader2Helper.AI_IMPORT_SOURCE
 import com.lagradost.quicknovel.DOWNLOAD_FOLDER
 import com.lagradost.quicknovel.DOWNLOAD_OFFSET
 import com.lagradost.quicknovel.DOWNLOAD_TOTAL
@@ -212,11 +213,21 @@ object BookState {
     suspend fun getDownloads(files: BookFileHandle): BitSet = withContext(Dispatchers.IO) {
         val out = BitSet()
         val epubFile = files.localEpubFile()
+        val directoryFiles = files.directoryFile().listFiles()
+        if (files.apiName == AI_IMPORT_SOURCE) {
+            directoryFiles?.forEach { file ->
+                val match = Regex("^ai_translated_(\\d+)\\.txt$").matchEntire(file.name)
+                    ?: return@forEach
+                match.groupValues[1].toIntOrNull()?.let { out.set(it) }
+            }
+            if (out.isEmpty && epubFile.exists()) out.set(0)
+            return@withContext out
+        }
         if (epubFile.exists()) {
             out.set(0)
             return@withContext out
         }
-        val directoryFiles = files.directoryFile().listFiles() ?: return@withContext out
+        if (directoryFiles == null) return@withContext out
         for (file in directoryFiles) {
             val index = file.nameWithoutExtension.toIntOrNull() ?: continue
             out.set(index)

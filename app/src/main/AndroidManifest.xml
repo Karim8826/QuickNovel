@@ -270,6 +270,10 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:exported="false" />
 
+        <activity
+            android:name=".AliceSWAiExportActivity"
+            android:exported="false" />
+
 
 
         <activity

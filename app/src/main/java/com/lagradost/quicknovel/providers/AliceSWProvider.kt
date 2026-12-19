@@ -501,7 +501,7 @@ object AliceSWProvider : MainAPI() {
 
     /** Fetch chapter prose for EPUB export; locked/guest-limited chapters fail instead of exporting placeholders. */
     suspend fun loadExportChapter(chapterUrl: String): String {
-        val chapterNo = Regex("^" + Regex.escape("$mainUrl/api/v1/chapters/") + "([A-Za-z0-9_-]+)$")
+        val chapterNo = Regex("^" + Regex.escape("$mainUrl/api/v1/chapters/") + "([A-Za-z0-9_-]+)(?:\\?.*)?$")
             .find(chapterUrl)?.groupValues?.get(1)
             ?: throw ErrorLoadingException("Invalid AliceSW chapter URL")
 

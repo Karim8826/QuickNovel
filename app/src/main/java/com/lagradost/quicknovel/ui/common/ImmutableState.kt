@@ -39,6 +39,7 @@ import com.lagradost.quicknovel.BaseApplication.Companion.getKey
 import com.lagradost.quicknovel.BaseApplication.Companion.setKey
 import com.lagradost.quicknovel.BookDownloader2.openChanged
 import com.lagradost.quicknovel.BookDownloader2Helper.IMPORT_SOURCE
+import com.lagradost.quicknovel.BookDownloader2Helper.AI_IMPORT_SOURCE
 import com.lagradost.quicknovel.BookDownloader2Helper.IMPORT_SOURCE_PDF
 import com.lagradost.quicknovel.BookDownloader2Helper.generateId
 import com.lagradost.quicknovel.BookDownloader2Helper.getFilenameIMG
@@ -278,7 +279,7 @@ data class ImmutableSearchResponse(
     val genre : PersistentList<String>? = null,
 ) {
     val chapters: Int? get() = loadData?.chapters?.size ?: visualTotalChapters
-    val isImported: Boolean get() = (apiName == IMPORT_SOURCE || apiName == IMPORT_SOURCE_PDF)
+    val isImported: Boolean get() = (apiName == IMPORT_SOURCE || apiName == IMPORT_SOURCE_PDF || apiName == AI_IMPORT_SOURCE)
 
     /**
      * The current offline download percentage with the offset,

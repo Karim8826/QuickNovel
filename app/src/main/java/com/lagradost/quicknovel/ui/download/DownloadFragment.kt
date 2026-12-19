@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream4.BaseComposeFragment
 import com.lagradost.cloudstream4.compose.Screen
 import com.lagradost.quicknovel.BookDownloader2Helper.IMPORT_SOURCE
+import com.lagradost.quicknovel.BookDownloader2Helper.AI_IMPORT_SOURCE
 import com.lagradost.quicknovel.BookDownloader2Helper.IMPORT_SOURCE_PDF
 import com.lagradost.quicknovel.DownloadState
 import com.lagradost.quicknovel.SlopStatus
@@ -69,7 +70,7 @@ class DownloadFragment : BaseComposeFragment(), Screen by DownloadScreen {
         val lastUpdated: Long?,
         val lastDownloaded: Long?,
     ) {
-        val isImported: Boolean get() = (apiName == IMPORT_SOURCE || apiName == IMPORT_SOURCE_PDF)
+        val isImported: Boolean get() = (apiName == IMPORT_SOURCE || apiName == IMPORT_SOURCE_PDF || apiName == AI_IMPORT_SOURCE)
     }
     /*val image by lazy {
         if (isImported) {
