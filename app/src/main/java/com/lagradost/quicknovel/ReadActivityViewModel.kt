@@ -73,6 +73,7 @@ import com.lagradost.quicknovel.util.translation.TranslationManager
 import com.lagradost.quicknovel.util.QuickNovelDiagnostics
 import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
 import com.lagradost.quicknovel.util.translation.ai.AiTranslationManager
+import com.lagradost.quicknovel.util.translation.ai.AiTranslationSettings
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
 import io.noties.markwon.MarkwonConfiguration
@@ -1120,19 +1121,38 @@ class ReadActivityViewModel : ViewModel() {
             val appContext = context?.applicationContext
                 ?: throw IllegalStateException("QuickNovel context is unavailable for AI translation.")
             val chapterIndex = spans.firstOrNull()?.index ?: 0
-            val translatedList = AiTranslationManager(appContext).translate(
-                // Image-only spans are preserved by getFinalTranslatedText and should not consume AI tokens.
-                paragraphs = spans.map {
-                    if (it.text.getSpans<AsyncDrawableSpan>().isNotEmpty()) "" else it.text.toString()
-                },
-                from = aiFromLanguage,
-                to = aiToLanguage,
-                novelId = book.id.toString(),
-                chapterIndex = chapterIndex,
-                progress = { progress, total ->
-                    loading.invoke(Triple(chapterIndex, progress, total))
-                }
-            )
+            val translatedList = try {
+                AiTranslationManager(appContext).translate(
+                    // Image-only spans are preserved by getFinalTranslatedText and should not consume AI tokens.
+                    paragraphs = spans.map {
+                        if (it.text.getSpans<AsyncDrawableSpan>().isNotEmpty()) "" else it.text.toString()
+                    },
+                    from = aiFromLanguage,
+                    to = aiToLanguage,
+                    novelId = book.id.toString(),
+                    chapterIndex = chapterIndex,
+                    progress = { progress, total ->
+                        loading.invoke(Triple(chapterIndex, progress, total))
+                    }
+                )
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // AI translation is an optional enhancement. A provider/parser failure must
+                // never turn a successfully fetched source chapter into a failed chapter.
+                QuickNovelDiagnostics.failure(
+                    tag = "QuickNovelAI",
+                    operation = "ai_translation_fallback_to_original",
+                    details = "provider=${AiTranslationSettings.getProvider(appContext)} chapterIndex=$chapterIndex",
+                    error = error
+                )
+                Toast.makeText(
+                    appContext,
+                    "AI translation failed. Showing the original chapter text.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return text to spans
+            }
             return getFinalTranslatedText(spans, translatedList)
         }
 
