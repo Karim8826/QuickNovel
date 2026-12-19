@@ -1168,14 +1168,15 @@ class ReadActivityViewModel : ViewModel() {
                         spans[index].text.isBlank() ||
                         translatedList[index].isNotBlank()
                 }
-            if (hasCompleteTranslation && book is QuickBook && book.data.meta.apiName == "AliceSW") {
+            val streamedBook = book as? QuickBook
+            if (hasCompleteTranslation && streamedBook?.data?.meta?.apiName == "AliceSW") {
                 try {
                     AiTranslationEpubManager.saveTranslatedChapter(
                         context = appContext,
-                        book = book as QuickBook,
+                        book = streamedBook,
                         chapterIndex = chapterIndex,
                         translatedParagraphs = translatedList,
-                        poster = book.poster()
+                        poster = streamedBook.poster()
                     )
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
