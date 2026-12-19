@@ -215,11 +215,10 @@ object BookState {
         val epubFile = files.localEpubFile()
         val directoryFiles = files.directoryFile().listFiles()
         if (files.apiName == AI_IMPORT_SOURCE) {
-            directoryFiles?.forEach { file ->
-                val match = Regex("^ai_translated_(\\d+)\\.txt$").matchEntire(file.name)
-                    ?: return@forEach
-                match.groupValues[1].toIntOrNull()?.let { out.set(it) }
-            }
+            val savedCount = directoryFiles?.count { file ->
+                file.isFile && Regex("^ai_translated_(\\d+)\\.txt$").matches(file.name)
+            } ?: 0
+            if (savedCount > 0) out.set(0, savedCount)
             if (out.isEmpty && epubFile.exists()) out.set(0)
             return@withContext out
         }

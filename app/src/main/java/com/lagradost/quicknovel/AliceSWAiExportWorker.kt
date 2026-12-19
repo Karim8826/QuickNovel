@@ -73,6 +73,7 @@ class AliceSWAiExportWorker(
         val endExclusive = inputData.getInt(KEY_END, -1)
 
         return try {
+            updateForeground("AliceSW", "Loading the chapter list", 0, 1)
             val book = AliceSWProvider.loadExportBook(bookUrl)
             val end = if (endExclusive < 0) book.chapters.size else endExclusive.coerceAtMost(book.chapters.size)
             val start = startIndex.coerceAtMost(book.chapters.size)
@@ -155,7 +156,7 @@ class AliceSWAiExportWorker(
             val permanent = listOf(
                 "sign in", "signed-in", "locked or paid", "unlock", "add an api key",
                 "no usable api keys", "invalid key", "quota exhausted", "access denied",
-                "selected api key", "invalid alicesw book", "selected chapter range is empty"
+                "selected api key", "invalid alicesw book", "selected chapter range is empty", "denied chapter"
             ).any { message.contains(it, ignoreCase = true) }
             if (permanent || runAttemptCount >= 5) {
                 Result.failure(Data.Builder().putString("error", message).build())

@@ -37,6 +37,40 @@ object AiTranslationEpubManager {
         cacheDir = context.cacheDir
     )
 
+    /** Copy checkpoints written by the previous version from the AliceSW cache into the
+     * dedicated AI EPUB identity. The original native download files are left untouched. */
+    private fun migrateLegacyChapters(
+        context: Context,
+        name: String,
+        author: String?,
+        target: BookFileHandle
+    ) {
+        val legacy = BookFileHandle(
+            apiName = "AliceSW",
+            author = author,
+            name = name,
+            fileDir = context.filesDir,
+            cacheDir = context.cacheDir
+        )
+        val legacyDirectory = legacy.directoryFile()
+        if (!legacyDirectory.isDirectory) return
+        val targetDirectory = target.directoryFile()
+        check(targetDirectory.exists() || targetDirectory.mkdirs()) {
+            "Unable to create the AI EPUB directory."
+        }
+        legacyDirectory.listFiles()?.forEach { source ->
+            if (Regex("^ai_translated_(\\d+)\\.txt$").matches(source.name)) {
+                val destination = File(targetDirectory, source.name)
+                if (!destination.exists()) source.copyTo(destination)
+            }
+        }
+        val oldPoster = legacy.posterFile()
+        val newPoster = target.posterFile()
+        if (oldPoster.isFile && oldPoster.length() > 0L && !newPoster.exists()) {
+            oldPoster.copyTo(newPoster)
+        }
+    }
+
     private fun escapeXmlText(value: String): String = buildString(value.length) {
         value.forEach { character ->
             when {
@@ -79,6 +113,7 @@ object AiTranslationEpubManager {
             BookFiles.readDeleteFileLock.withLock {
                 val directory = handle.directoryFile()
                 check(directory.exists() || directory.mkdirs()) { "Unable to create AI EPUB directory." }
+                migrateLegacyChapters(context, name, author, handle)
                 val safeTitle = chapterTitle.replace('\n', ' ').replace('\r', ' ').trim()
                     .ifBlank { "Chapter ${chapterIndex + 1}" }
                 val body = translatedParagraphs.filter { it.isNotBlank() }
@@ -149,13 +184,19 @@ object AiTranslationEpubManager {
         book: AliceSWExportBook,
         chapterIndex: Int
     ): Boolean = withContext(Dispatchers.IO) {
-        val chapter = File(files(context, book.title, book.author).directoryFile(), "ai_translated_${chapterIndex}.txt")
-        if (!chapter.isFile || chapter.length() <= 0L) return@withContext false
-        runCatching {
-            val content = chapter.readText(Charsets.UTF_8)
-            val separator = content.indexOf('\n')
-            separator > 0 && content.substring(separator + 1).isNotBlank()
-        }.getOrDefault(false)
+        val handle = files(context, book.title, book.author)
+        bookLocks.getOrPut(handle.id) { Mutex() }.withLock {
+            BookFiles.readDeleteFileLock.withLock {
+                migrateLegacyChapters(context, book.title, book.author, handle)
+                val chapter = File(handle.directoryFile(), "ai_translated_${chapterIndex}.txt")
+                if (!chapter.isFile || chapter.length() <= 0L) return@withLock false
+                runCatching {
+                    val content = chapter.readText(Charsets.UTF_8)
+                    val separator = content.indexOf('\n')
+                    separator > 0 && content.substring(separator + 1).isNotBlank()
+                }.getOrDefault(false)
+            }
+        }
     }
 
     suspend fun finalizeExport(context: Context, book: AliceSWExportBook, sourceUrl: String) {
@@ -173,6 +214,7 @@ object AiTranslationEpubManager {
         val handle = files(context, name, author)
         bookLocks.getOrPut(handle.id) { Mutex() }.withLock {
             BookFiles.readDeleteFileLock.withLock {
+                migrateLegacyChapters(context, name, author, handle)
                 val translatedFiles = handle.directoryFile().listFiles()
                     ?.mapNotNull { file ->
                         val match = Regex("^ai_translated_(\\d+)\\.txt$").matchEntire(file.name)
@@ -233,7 +275,7 @@ object AiTranslationEpubManager {
                     output.flush()
                 }
 
-                val downloaded = BitSet().apply { savedChapters.forEach { set(it.index) } }
+                val downloaded = BitSet().apply { set(0, savedChapters.size) }
                 setKey(DOWNLOAD_TOTAL, handle.id.toString(), savedChapters.size)
                 setKey(DOWNLOAD_OFFSET, handle.id.toString(), 0)
                 BookFiles.updatePersistentData(response, handle.id, now, now)
