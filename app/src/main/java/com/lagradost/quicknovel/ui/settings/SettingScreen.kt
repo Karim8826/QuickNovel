@@ -842,7 +842,9 @@ private data class AiSettingsSnapshot(
                                     AiTranslationSettings.saveProviderKeys(context, keyProvider, keys)
                                 }
                                 val cloudflareTokens = keySets.first { it.first == AiTranslationSettings.PROVIDER_CLOUDFLARE }.second
-                                val cloudflareIds = cloudflareAccountIds.lines().map { it.trim() }.filter { it.isNotBlank() }
+                                // Preserve blank rows: each Account ID belongs to the token
+                                // at the same line index, even when Cloudflare is not selected.
+                                val cloudflareIds = cloudflareAccountIds.lines().map { it.trim() }
                                 AiTranslationSettings.saveCloudflareAccountIds(context, cloudflareTokens.zip(cloudflareIds).toMap())
                                 AiTranslationSettings.setProvider(context, provider)
                             }.onSuccess {
