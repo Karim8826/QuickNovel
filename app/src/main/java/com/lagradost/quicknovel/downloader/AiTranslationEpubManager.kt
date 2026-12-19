@@ -62,11 +62,11 @@ object AiTranslationEpubManager {
             if (!Regex("^ai_translated_(\\d+)\\.txt$").matches(source.name)) return@forEach
             val sourceContent = runCatching { source.readText(Charsets.UTF_8) }.getOrNull()
                 ?: return@forEach
-            if (!isValidChapterCheckpoint(sourceContent)) return@forEach
+            if (!AiEpubCheckpointValidator.isValid(sourceContent)) return@forEach
 
             val destination = File(targetDirectory, source.name)
             if (destination.exists() && !runCatching {
-                    isValidChapterCheckpoint(destination.readText(Charsets.UTF_8))
+                    AiEpubCheckpointValidator.isValid(destination.readText(Charsets.UTF_8))
                 }.getOrDefault(false)
             ) {
                 // A previous interrupted non-atomic migration may have left a truncated file.
@@ -77,7 +77,7 @@ object AiTranslationEpubManager {
                     source.inputStream().use { input -> input.copyTo(output) }
                     output.flush()
                 }
-                check(isValidChapterCheckpoint(destination.readText(Charsets.UTF_8))) {
+                check(AiEpubCheckpointValidator.isValid(destination.readText(Charsets.UTF_8))) {
                     "A legacy AI chapter checkpoint failed validation after migration."
                 }
             }
@@ -103,11 +103,6 @@ object AiTranslationEpubManager {
                 else -> append(character)
             }
         }
-    }
-
-    private fun isValidChapterCheckpoint(content: String): Boolean {
-        val separator = content.indexOf('\n')
-        return separator > 0 && content.substring(separator + 1).isNotBlank()
     }
 
     private inline fun writeAtomically(file: File, write: (FileOutputStream) -> Unit) {
@@ -254,7 +249,7 @@ object AiTranslationEpubManager {
                 val chapter = File(handle.directoryFile(), "ai_translated_${chapterIndex}.txt")
                 if (!chapter.isFile || chapter.length() <= 0L) return@withLock false
                 runCatching {
-                    isValidChapterCheckpoint(chapter.readText(Charsets.UTF_8))
+                    AiEpubCheckpointValidator.isValid(chapter.readText(Charsets.UTF_8))
                 }.getOrDefault(false)
             }
         }
