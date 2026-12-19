@@ -7,7 +7,6 @@ import com.lagradost.quicknovel.BaseApplication.Companion.setKey
 import com.lagradost.quicknovel.DOWNLOAD_OFFSET
 import com.lagradost.quicknovel.DOWNLOAD_TOTAL
 import com.lagradost.quicknovel.QuickBook
-import com.lagradost.quicknovel.BookDownloader2
 import com.lagradost.quicknovel.BookDownloader2Helper
 import com.lagradost.quicknovel.ui.common.ImmutableSearchResponse
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +39,7 @@ object AiTranslationEpubManager {
             atomicFile.finishWrite(output)
             output = null
         } catch (error: Throwable) {
-            output?.let { atomicFile.failWrite(it) }
+            output?.let { stream -> runCatching { atomicFile.failWrite(stream) } }
             throw error
         }
     }
@@ -180,6 +179,7 @@ object AiTranslationEpubManager {
             BookState.setup(context).join()
             BookState.updateState(id, notify = false) {
                 copy(
+                    visualTotalChapters = book.data.data.size,
                     epubSize = savedChapters.size,
                     timeOfCached = now,
                     timeOfChapterDownloaded = now,
