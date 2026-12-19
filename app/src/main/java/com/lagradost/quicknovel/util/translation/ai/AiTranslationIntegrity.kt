@@ -49,4 +49,23 @@ internal object AiTranslationIntegrity {
         }
         return parts
     }
+    /**
+     * Detects obvious untranslated CJK runs in a target-language chunk. Short runs are
+     * intentionally ignored because names and established terms may remain in Chinese.
+     */
+    fun containsObviousUntranslatedCjk(text: String): Boolean {
+        var run = 0
+        text.codePoints().forEach { cp ->
+            val isCjk = cp in 0x3400..0x4DBF || cp in 0x4E00..0x9FFF ||
+                cp in 0xF900..0xFAFF || cp in 0x20000..0x2FA1F
+            if (isCjk) {
+                run++
+                if (run >= 5) return true
+            } else {
+                run = 0
+            }
+        }
+        return false
+    }
+
 }
