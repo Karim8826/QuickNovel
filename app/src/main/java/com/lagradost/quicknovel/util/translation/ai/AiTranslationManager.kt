@@ -230,6 +230,7 @@ class AiTranslationManager(context: Context) {
         // Two in-flight requests per key is a conservative starting point for free tiers.
         val parallelism = minOf(MAX_PARALLEL_BATCH_REQUESTS, maxOf(2, providerKeys.size * 2))
         val checkpointMutex = Mutex()
+        val progressMutex = Mutex()
         val completedBatches = AtomicInteger(0)
         coroutineScope {
             val requestSemaphore = Semaphore(parallelism)
@@ -316,8 +317,10 @@ class AiTranslationManager(context: Context) {
                 writePartialCache(partialFile, translated)
             }
             }
-            val finished = completedBatches.incrementAndGet()
-            progress(finished, total)
+            completedBatches.incrementAndGet()
+            // Read the latest count while serialized so concurrent callbacks cannot make
+            // the reader's progress indicator move backwards.
+            progressMutex.withLock { progress(completedBatches.get(), total) }
                     }
                 }
             }
