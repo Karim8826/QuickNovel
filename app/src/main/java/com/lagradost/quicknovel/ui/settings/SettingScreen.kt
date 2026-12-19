@@ -514,6 +514,7 @@ private data class AiSettingsSnapshot(
     var groqKeys by remember { mutableStateOf("") }
     var cloudflareKeys by remember { mutableStateOf("") }
     var cloudflareAccountIds by remember { mutableStateOf("") }
+    var keyStatusRefresh by remember { mutableStateOf(0) }
     var validationError by remember { mutableStateOf("") }
     var showGuide by remember { mutableStateOf(false) }
 
@@ -741,7 +742,9 @@ private data class AiSettingsSnapshot(
                         Spacer(Modifier.height(8.dp))
                         Text("Saved API keys", style = MaterialTheme.typography.titleSmall)
                         selectedKeys.forEachIndexed { index, key ->
-                            val status = AiTranslationSettings.getProviderKeyStatus(context, provider, key)
+                            val status = remember(key, keyStatusRefresh) {
+                                AiTranslationSettings.getProviderKeyStatus(context, provider, key)
+                            }
                             val keySuffix = if (key.length >= 4) key.takeLast(4) else "••••"
                             val label = "Key ${index + 1} · ••••$keySuffix"
                             Text(
@@ -763,6 +766,7 @@ private data class AiSettingsSnapshot(
                                 TextButton(
                                     onClick = {
                                         AiTranslationSettings.resetProviderKeyStatus(context, provider, key)
+                                        keyStatusRefresh++
                                     }
                                 ) { Text("Reset status") }
                             }
