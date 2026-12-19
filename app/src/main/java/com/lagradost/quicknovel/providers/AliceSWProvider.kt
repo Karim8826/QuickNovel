@@ -4,6 +4,7 @@ import android.util.Log
 import org.json.JSONObject
 import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.quicknovel.ErrorLoadingException
+import com.lagradost.quicknovel.BaseApplication
 import com.lagradost.quicknovel.MainActivity
 import com.lagradost.quicknovel.fixUrl
 import com.lagradost.quicknovel.HeadMainPageResponse
@@ -69,7 +70,7 @@ object AliceSWProvider : MainAPI() {
 
     private suspend fun authHeaders(): Map<String, String> {
         val headers = requestHeaders.toMutableMap()
-        val context = MainActivity.appContext()
+        val context = MainActivity.appContext() ?: BaseApplication.context
         val token = context?.let { AliceSWAuth.freshAuthorization(it) }
         if (!token.isNullOrBlank()) headers["Authorization"] = "Bearer $token"
         return headers
@@ -733,7 +734,7 @@ object AliceSWProvider : MainAPI() {
         // Refresh a rejected token once, then retry with Authorization intact.
         // Never retry as a guest: AliceSW requires login beyond its three-chapter preview.
         if (response.code == 401 && authenticatedHeaders.containsKey("Authorization")) {
-            val context = MainActivity.appContext()
+            val context = MainActivity.appContext() ?: BaseApplication.context
             val refreshedToken = context?.let { AliceSWAuth.refresh(it) }
             if (!refreshedToken.isNullOrBlank()) {
                 Log.i("AliceSWProvider", "chapter_token_refresh_retry chapterId=$apiChapterId")
