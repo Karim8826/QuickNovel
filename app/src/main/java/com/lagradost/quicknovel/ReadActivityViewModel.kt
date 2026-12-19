@@ -1163,6 +1163,7 @@ class ReadActivityViewModel : ViewModel() {
             // persists each chapter and rebuilds the EPUB in QuickNovel's normal download
             // directory; the legacy translation path remains completely separate.
             val hasCompleteTranslation = translatedList.size == spans.size &&
+                translatedList.any { it.isNotBlank() } &&
                 spans.indices.all { index ->
                     spans[index].text.getSpans<AsyncDrawableSpan>().isNotEmpty() ||
                         spans[index].text.isBlank() ||

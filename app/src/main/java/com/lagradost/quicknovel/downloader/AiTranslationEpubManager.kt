@@ -2,6 +2,10 @@ package com.lagradost.quicknovel.downloader
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.core.util.AtomicFile
+import com.lagradost.quicknovel.BaseApplication.Companion.setKey
+import com.lagradost.quicknovel.DOWNLOAD_OFFSET
+import com.lagradost.quicknovel.DOWNLOAD_TOTAL
 import com.lagradost.quicknovel.QuickBook
 import com.lagradost.quicknovel.BookDownloader2
 import com.lagradost.quicknovel.BookDownloader2Helper
@@ -26,6 +30,21 @@ import java.util.concurrent.ConcurrentHashMap
 object AiTranslationEpubManager {
     private val bookLocks = ConcurrentHashMap<Int, Mutex>()
 
+    /** Commit a complete file only after its bytes have been written and synced. */
+    private inline fun writeAtomically(file: File, write: (FileOutputStream) -> Unit) {
+        val atomicFile = AtomicFile(file)
+        var output: FileOutputStream? = null
+        try {
+            output = atomicFile.startWrite()
+            write(output)
+            atomicFile.finishWrite(output)
+            output = null
+        } catch (error: Throwable) {
+            output?.let { atomicFile.failWrite(it) }
+            throw error
+        }
+    }
+
     suspend fun saveTranslatedChapter(
         context: Context,
         book: QuickBook,
@@ -34,7 +53,7 @@ object AiTranslationEpubManager {
         poster: Bitmap?,
     ) = withContext(Dispatchers.IO) {
         require(chapterIndex >= 0) { "Invalid chapter index" }
-        require(translatedParagraphs.isNotEmpty()) { "Empty translated chapter" }
+        require(translatedParagraphs.any { it.isNotBlank() }) { "Empty translated chapter" }
         val sourceUrl = book.data.meta.sourceUrl?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("The source URL is unavailable for this streamed book.")
 
@@ -47,6 +66,7 @@ object AiTranslationEpubManager {
                 fileDir = context.filesDir,
                 cacheDir = context.cacheDir,
             )
+            check(files.id == id) { "Streamed book ID does not match its persistent download path." }
             val directory = files.directoryFile()
             check(directory.exists() || directory.mkdirs()) { "Unable to create translated book directory." }
 
@@ -61,21 +81,23 @@ object AiTranslationEpubManager {
             check(body.isNotBlank()) { "The translated chapter contains no readable text." }
 
             val chapterFile = File(directory, "ai_translated_${chapterIndex}.txt")
-            val chapterTemp = File(directory, "ai_translated_${chapterIndex}.tmp")
-            chapterTemp.writeText("$title\n$body", Charsets.UTF_8)
-            if (chapterFile.exists() && !chapterFile.delete()) {
-                chapterTemp.delete()
-                throw IllegalStateException("Unable to replace the previous translated chapter.")
-            }
-            if (!chapterTemp.renameTo(chapterFile)) {
-                chapterTemp.delete()
-                throw IllegalStateException("Unable to persist the translated chapter.")
+            writeAtomically(chapterFile) { output ->
+                output.write("$title\n$body".toByteArray(Charsets.UTF_8))
+                output.flush()
             }
 
-            if (poster != null && !files.posterFile().exists()) {
-                FileOutputStream(files.posterFile()).use { output ->
-                    poster.compress(Bitmap.CompressFormat.JPEG, 88, output)
-                    output.flush()
+            val posterFile = files.posterFile()
+            if (poster != null && (!posterFile.exists() || posterFile.length() == 0L)) {
+                // A cover is optional; a failed image encode must not discard valid chapter text.
+                runCatching {
+                    writeAtomically(posterFile) { output ->
+                        check(poster.compress(Bitmap.CompressFormat.JPEG, 88, output)) {
+                            "Unable to encode the streamed book cover."
+                        }
+                        output.flush()
+                    }
+                }.onFailure {
+                    if (posterFile.exists() && posterFile.length() == 0L) posterFile.delete()
                 }
             }
 
@@ -102,60 +124,63 @@ object AiTranslationEpubManager {
                 .orEmpty()
             check(translatedFiles.isNotEmpty()) { "No translated chapters were saved." }
 
-            val epub = BookReader.newBook(response, 0)
-            poster?.let {
-                val cover = files.posterFile()
-                if (cover.exists()) {
-                    epub.coverImage = Resource(BookDownloader2Helper.getSafeByteArray(cover.readBytes()), cover.name)
-                }
-            }
-            epub.addResource(BookReader.getGeneralCSStyleForEPUBs())
-            translatedFiles.forEach { (index, file) ->
+            val savedChapters = translatedFiles.map { (index, file) ->
                 val text = file.readText(Charsets.UTF_8)
                 val split = text.indexOf('\n')
-                if (split <= 0 || split == text.lastIndex) return@forEach
+                check(split > 0 && split < text.lastIndex) {
+                    "Saved translated chapter $index is incomplete."
+                }
                 val chapterTitle = text.substring(0, split)
                 val html = text.substring(split + 1)
+                check(html.isNotBlank()) { "Saved translated chapter $index is empty." }
+                Triple(index, chapterTitle, html)
+            }
+
+            val epub = BookReader.newBook(response, 0)
+            val cover = files.posterFile()
+            if (cover.exists() && cover.length() > 0L) {
+                epub.coverImage = Resource(
+                    BookDownloader2Helper.getSafeByteArray(cover.readBytes()),
+                    cover.name
+                )
+            }
+            epub.addResource(BookReader.getGeneralCSStyleForEPUBs())
+            savedChapters.forEach { (index, chapterTitle, html) ->
+                // packageAsXHtml inserts the title as raw XML text; escape it first.
+                val safeTitle = TextNode(chapterTitle).outerHtml()
                 val resource = Resource(
                     "ai_chapter_$index",
-                    BookReader.packageAsXHtml(chapterTitle, html).toByteArray(Charsets.UTF_8),
+                    BookReader.packageAsXHtml(safeTitle, html).toByteArray(Charsets.UTF_8),
                     "ai_chapter_$index.xhtml",
                     MediaTypes.XHTML,
                 )
                 epub.addSection(chapterTitle, resource)
             }
-            check(epub.spine.spineReferences.isNotEmpty()) { "The translated EPUB has no chapters." }
+            check(epub.spine.spineReferences.size == savedChapters.size) {
+                "The translated EPUB is missing one or more saved chapters."
+            }
 
             val localEpub = files.localEpubFile()
-            val temporaryEpub = File(directory, "${BookDownloader2.LOCAL_EPUB}.tmp")
-            try {
-                FileOutputStream(temporaryEpub).use { output ->
-                    EpubWriter().write(epub, output)
-                    output.flush()
-                    output.fd.sync()
-                }
-                if (localEpub.exists() && !localEpub.delete()) {
-                    throw IllegalStateException("Unable to replace the previous translated EPUB.")
-                }
-                if (!temporaryEpub.renameTo(localEpub)) {
-                    throw IllegalStateException("Unable to finalize the translated EPUB.")
-                }
-            } finally {
-                if (temporaryEpub.exists()) temporaryEpub.delete()
+            writeAtomically(localEpub) { output ->
+                EpubWriter().write(epub, output)
+                output.flush()
             }
 
             val now = System.currentTimeMillis()
+            // BookState.setup restores the chapter total from this key, not from DownloadData.
+            setKey(DOWNLOAD_TOTAL, id.toString(), book.data.data.size)
+            setKey(DOWNLOAD_OFFSET, id.toString(), 0)
             BookFiles.updatePersistentData(
                 response = response,
                 id = id,
                 timeOfChapterDownloaded = now,
                 timeOfCached = now,
             )
-            ImmutableSearchResponse.setEpubSize(id, translatedFiles.size)
+            ImmutableSearchResponse.setEpubSize(id, savedChapters.size)
             BookState.setup(context).join()
             BookState.updateState(id, notify = false) {
                 copy(
-                    epubSize = translatedFiles.size,
+                    epubSize = savedChapters.size,
                     timeOfCached = now,
                     timeOfChapterDownloaded = now,
                 )
