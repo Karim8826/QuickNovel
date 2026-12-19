@@ -53,13 +53,36 @@ internal object AiTranslationIntegrity {
      * Detects obvious untranslated CJK runs in a target-language chunk. Short runs are
      * intentionally ignored because names and established terms may remain in Chinese.
      */
-    fun containsObviousUntranslatedCjk(text: String): Boolean {
+    fun containsObviousUntranslatedCjk(text: String): Boolean =
+        containsObviousUntranslatedSource(text, "zh")
+
+    /**
+     * Detect substantial source-script runs left in translated output. "auto" checks
+     * the common CJK scripts; language-specific modes avoid treating an unrelated
+     * script as a translation failure. Short names and isolated terms are tolerated.
+     */
+    fun containsObviousUntranslatedSource(text: String, sourceLanguage: String): Boolean {
+        val language = sourceLanguage.trim().lowercase()
+        val checkChinese = language == "auto" || language.startsWith("zh") ||
+            language.contains("chinese")
+        val checkJapanese = language == "auto" || language.startsWith("ja") ||
+            language.contains("japanese")
+        val checkKorean = language == "auto" || language.startsWith("ko") ||
+            language.contains("korean")
+        if (!checkChinese && !checkJapanese && !checkKorean) return false
+
         var run = 0
         for (character in text) {
-            val isCjk = character in '\u3400'..'\u4DBF' ||
-                character in '\u4E00'..'\u9FFF' ||
-                character in '\uF900'..'\uFAFF'
-            if (isCjk) {
+            val code = character.code
+            val isChinese = code in 0x3400..0x4DBF || code in 0x4E00..0x9FFF ||
+                code in 0xF900..0xFAFF
+            val isJapaneseKana = code in 0x3040..0x30FF || code in 0x31F0..0x31FF
+            val isKorean = code in 0xAC00..0xD7AF || code in 0x1100..0x11FF ||
+                code in 0x3130..0x318F
+            val isSourceScript = (checkChinese && isChinese) ||
+                (checkJapanese && (isChinese || isJapaneseKana)) ||
+                (checkKorean && isKorean)
+            if (isSourceScript) {
                 run++
                 if (run >= 5) return true
             } else {
