@@ -195,7 +195,7 @@ object BookReader {
                         response.author,
                         response.name,
                         response.apiName,
-                        response.url,
+                        response.url.takeIf { response.apiName == "AliceSW" },
                     ),
                     response.posterUrl,
                     response.loadData.chapters.sortedBy { it.index }.map { data ->
