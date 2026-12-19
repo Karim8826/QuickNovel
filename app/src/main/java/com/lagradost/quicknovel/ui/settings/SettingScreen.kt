@@ -742,7 +742,7 @@ private data class AiSettingsSnapshot(
                         Spacer(Modifier.height(8.dp))
                         Text("Saved API keys", style = MaterialTheme.typography.titleSmall)
                         selectedKeys.forEachIndexed { index, key ->
-                            val status = remember(key, keyStatusRefresh) {
+                            val status = remember(provider, key, keyStatusRefresh) {
                                 AiTranslationSettings.getProviderKeyStatus(context, provider, key)
                             }
                             val keySuffix = if (key.length >= 4) key.takeLast(4) else "••••"
