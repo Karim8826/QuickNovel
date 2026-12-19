@@ -59,15 +59,37 @@ object AiTranslationEpubManager {
             "Unable to create the AI EPUB directory."
         }
         legacyDirectory.listFiles()?.forEach { source ->
-            if (Regex("^ai_translated_(\\d+)\\.txt$").matches(source.name)) {
-                val destination = File(targetDirectory, source.name)
-                if (!destination.exists()) source.copyTo(destination)
+            if (!Regex("^ai_translated_(\\d+)\\.txt$").matches(source.name)) return@forEach
+            val sourceContent = runCatching { source.readText(Charsets.UTF_8) }.getOrNull()
+                ?: return@forEach
+            if (!isValidChapterCheckpoint(sourceContent)) return@forEach
+
+            val destination = File(targetDirectory, source.name)
+            if (destination.exists() && !runCatching {
+                    isValidChapterCheckpoint(destination.readText(Charsets.UTF_8))
+                }.getOrDefault(false)
+            ) {
+                // A previous interrupted non-atomic migration may have left a truncated file.
+                destination.delete()
+            }
+            if (!destination.exists()) {
+                writeAtomically(destination) { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                    output.flush()
+                }
+                check(isValidChapterCheckpoint(destination.readText(Charsets.UTF_8))) {
+                    "A legacy AI chapter checkpoint failed validation after migration."
+                }
             }
         }
         val oldPoster = legacy.posterFile()
         val newPoster = target.posterFile()
+        if (newPoster.exists() && newPoster.length() <= 0L) newPoster.delete()
         if (oldPoster.isFile && oldPoster.length() > 0L && !newPoster.exists()) {
-            oldPoster.copyTo(newPoster)
+            writeAtomically(newPoster) { output ->
+                oldPoster.inputStream().use { input -> input.copyTo(output) }
+                output.flush()
+            }
         }
     }
 
@@ -81,6 +103,11 @@ object AiTranslationEpubManager {
                 else -> append(character)
             }
         }
+    }
+
+    private fun isValidChapterCheckpoint(content: String): Boolean {
+        val separator = content.indexOf('\\n')
+        return separator > 0 && content.substring(separator + 1).isNotBlank()
     }
 
     private inline fun writeAtomically(file: File, write: (FileOutputStream) -> Unit) {
@@ -164,6 +191,42 @@ object AiTranslationEpubManager {
         )
     }
 
+    /** Save the public AliceSW cover independently so retries with all chapters checkpointed retain it. */
+    suspend fun saveExportCover(
+        context: Context,
+        book: AliceSWExportBook,
+        poster: Bitmap
+    ) = withContext(Dispatchers.IO) {
+        val handle = files(context, book.title, book.author)
+        bookLocks.getOrPut(handle.id) { Mutex() }.withLock {
+            BookFiles.readDeleteFileLock.withLock {
+                val directory = handle.directoryFile()
+                check(directory.exists() || directory.mkdirs()) { "Unable to create AI EPUB directory." }
+                migrateLegacyChapters(context, book.title, book.author, handle)
+                val coverFile = handle.posterFile()
+                if (!coverFile.isFile || coverFile.length() <= 0L) {
+                    writeAtomically(coverFile) { output ->
+                        check(poster.compress(Bitmap.CompressFormat.JPEG, 88, output)) {
+                            "Unable to encode the AliceSW cover image."
+                        }
+                        output.flush()
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun hasExportCover(context: Context, book: AliceSWExportBook): Boolean =
+        withContext(Dispatchers.IO) {
+            val handle = files(context, book.title, book.author)
+            bookLocks.getOrPut(handle.id) { Mutex() }.withLock {
+                BookFiles.readDeleteFileLock.withLock {
+                    migrateLegacyChapters(context, book.title, book.author, handle)
+                    handle.posterFile().let { it.isFile && it.length() > 0L }
+                }
+            }
+        }
+
     /** Batch worker checkpoint: save text now, build the EPUB once the selected range is complete. */
     suspend fun saveExportTranslatedChapter(
         context: Context,
@@ -200,7 +263,7 @@ object AiTranslationEpubManager {
     }
 
     suspend fun finalizeExport(context: Context, book: AliceSWExportBook, sourceUrl: String) {
-        finalizeAiEpub(context, book.title, book.author, sourceUrl, null, book.description)
+        finalizeAiEpub(context, book.title, book.author, sourceUrl, book.posterUrl, book.description)
     }
 
     private suspend fun finalizeAiEpub(
