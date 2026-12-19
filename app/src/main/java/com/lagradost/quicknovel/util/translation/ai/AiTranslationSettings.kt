@@ -97,15 +97,37 @@ object AiTranslationSettings {
     fun getProviderKeyStatus(context: Context, provider: String, key: String): String =
         getProviderKeyStatuses(context, provider)[keyFingerprint(key)] ?: "Not checked"
 
+    private val keyStatusLock = Any()
+
     fun setProviderKeyStatus(context: Context, provider: String, key: String, status: String) {
         require(provider in supportedProviders)
         require(status in setOf("Active", "Quota exhausted", "Rate limited", "Capacity unavailable", "Invalid key", "Access denied", "Not checked"))
-        val statuses = getProviderKeyStatuses(context, provider).toMutableMap()
-        statuses[keyFingerprint(key)] = status
-        preferences(context).edit().putString(
-            statusPreferenceName(provider),
-            statuses.entries.joinToString("\n") { "${it.key}=${it.value}" }
-        ).apply()
+        synchronized(keyStatusLock) {
+            val statuses = getProviderKeyStatuses(context, provider).toMutableMap()
+            val fingerprint = keyFingerprint(key)
+            val current = statuses[fingerprint]
+            // A concurrent successful request must not erase a terminal failure recorded
+            // by another request using the same key.
+            val terminal = setOf("Quota exhausted", "Invalid key", "Access denied")
+            if (status == "Active" && current in terminal) return
+            statuses[fingerprint] = status
+            preferences(context).edit().putString(
+                statusPreferenceName(provider),
+                statuses.entries.joinToString("\n") { "${it.key}=${it.value}" }
+            ).apply()
+        }
+    }
+
+    fun resetProviderKeyStatus(context: Context, provider: String, key: String) {
+        require(provider in supportedProviders)
+        synchronized(keyStatusLock) {
+            val statuses = getProviderKeyStatuses(context, provider).toMutableMap()
+            statuses.remove(keyFingerprint(key))
+            preferences(context).edit().putString(
+                statusPreferenceName(provider),
+                statuses.entries.joinToString("\n") { "${it.key}=${it.value}" }
+            ).apply()
+        }
     }
 
     // Backward-compatible accessors preserve existing Gemini and Cohere credentials.
@@ -205,8 +227,10 @@ object AiTranslationSettings {
 
     fun hasActiveProviderKey(context: Context): Boolean {
         val provider = getProvider(context)
-        val hasKey = !getActiveProviderKey(context, provider).isNullOrBlank()
-        return hasKey && (provider != PROVIDER_CLOUDFLARE || getCloudflareAccountId(context).isNotBlank())
+        val activeKey = getActiveProviderKey(context, provider)
+        if (activeKey.isNullOrBlank()) return false
+        return provider != PROVIDER_CLOUDFLARE ||
+            getCloudflareAccountId(context, activeKey).isNotBlank()
     }
 
     /** Advances only within the currently selected provider's own key pool. */
