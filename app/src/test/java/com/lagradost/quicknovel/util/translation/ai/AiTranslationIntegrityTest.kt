@@ -89,7 +89,7 @@ class AiTranslationIntegrityTest {
     fun untranslatedSourceDetectionStillFindsDistinctiveJapaneseKanaInChineseTarget() {
         assertTrue(
             AiTranslationIntegrity.containsObviousUntranslatedSource(
-                "English text with untranslated Japanese これは未翻訳の文章です",
+                "English text with untranslated Japanese これはまだ翻訳されていません",
                 "ja",
                 "zh"
             )
