@@ -869,7 +869,8 @@ private fun buildQuickNovelDiagnosticExport(context: Context, items: List<Logcat
         AiTranslationSettings.PROVIDER_GROQ,
         AiTranslationSettings.PROVIDER_CLOUDFLARE
     ).flatMap { AiTranslationSettings.getProviderKeys(context, it) } +
-        AiTranslationSettings.getCloudflareAccountId(context)
+        AiTranslationSettings.getCloudflareAccountId(context) +
+        AiTranslationSettings.getCloudflareAccountIds(context)
     val raw = buildString {
         append("=== QuickNovel diagnostic export ===\n")
         append("appVersion=${BuildConfig.VERSION_NAME} sdk=${Build.VERSION.SDK_INT} device=${Build.MANUFACTURER} ${Build.MODEL}\n")
