@@ -490,33 +490,55 @@ object SettingScreen : SearchableSettings {
 }
 
 
+private data class AiSettingsSnapshot(
+    val provider: String,
+    val activeKeyIndex: Int,
+    val autoKeyRotation: Boolean,
+    val geminiKeys: String,
+    val cohereKeys: String,
+    val groqKeys: String,
+    val cloudflareKeys: String,
+    val cloudflareAccountId: String,
+)
+
 @Composable private fun AiTranslationSettingsPreference() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showDialog by remember { mutableStateOf(false) }
-    var provider by remember { mutableStateOf(AiTranslationSettings.getProvider(context)) }
-    var activeKeyIndex by remember(provider) {
-        mutableStateOf(AiTranslationSettings.getActiveProviderKeyIndex(context, provider))
-    }
-    var autoKeyRotation by remember(provider) {
-        mutableStateOf(AiTranslationSettings.isAutomaticKeyRotationEnabled(context, provider))
-    }
-    var geminiKeys by remember { mutableStateOf(AiTranslationSettings.getKeys(context).joinToString("\n")) }
-    var cohereKeys by remember { mutableStateOf(AiTranslationSettings.getCohereKeys(context).joinToString("\n")) }
-    var groqKeys by remember { mutableStateOf(AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_GROQ).joinToString("\n")) }
-    var cloudflareKeys by remember { mutableStateOf(AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_CLOUDFLARE).joinToString("\n")) }
-    var cloudflareAccountId by remember { mutableStateOf(AiTranslationSettings.getCloudflareAccountId(context)) }
+    var loadingSettings by remember { mutableStateOf(false) }
+    var provider by remember { mutableStateOf(AiTranslationSettings.PROVIDER_GEMINI) }
+    var activeKeyIndex by remember { mutableStateOf(0) }
+    var autoKeyRotation by remember { mutableStateOf(false) }
+    var geminiKeys by remember { mutableStateOf("") }
+    var cohereKeys by remember { mutableStateOf("") }
+    var groqKeys by remember { mutableStateOf("") }
+    var cloudflareKeys by remember { mutableStateOf("") }
+    var cloudflareAccountId by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf("") }
     var showGuide by remember { mutableStateOf(false) }
 
-    fun reloadValues() {
-        provider = AiTranslationSettings.getProvider(context)
-        activeKeyIndex = AiTranslationSettings.getActiveProviderKeyIndex(context, provider)
-        autoKeyRotation = AiTranslationSettings.isAutomaticKeyRotationEnabled(context, provider)
-        geminiKeys = AiTranslationSettings.getKeys(context).joinToString("\n")
-        cohereKeys = AiTranslationSettings.getCohereKeys(context).joinToString("\n")
-        groqKeys = AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_GROQ).joinToString("\n")
-        cloudflareKeys = AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_CLOUDFLARE).joinToString("\n")
-        cloudflareAccountId = AiTranslationSettings.getCloudflareAccountId(context)
+    suspend fun reloadValues() {
+        val snapshot = withContext(Dispatchers.IO) {
+            val selectedProvider = AiTranslationSettings.getProvider(context)
+            AiSettingsSnapshot(
+                provider = selectedProvider,
+                activeKeyIndex = AiTranslationSettings.getActiveProviderKeyIndex(context, selectedProvider),
+                autoKeyRotation = AiTranslationSettings.isAutomaticKeyRotationEnabled(context, selectedProvider),
+                geminiKeys = AiTranslationSettings.getKeys(context).joinToString("\n"),
+                cohereKeys = AiTranslationSettings.getCohereKeys(context).joinToString("\n"),
+                groqKeys = AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_GROQ).joinToString("\n"),
+                cloudflareKeys = AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_CLOUDFLARE).joinToString("\n"),
+                cloudflareAccountId = AiTranslationSettings.getCloudflareAccountId(context),
+            )
+        }
+        provider = snapshot.provider
+        activeKeyIndex = snapshot.activeKeyIndex
+        autoKeyRotation = snapshot.autoKeyRotation
+        geminiKeys = snapshot.geminiKeys
+        cohereKeys = snapshot.cohereKeys
+        groqKeys = snapshot.groqKeys
+        cloudflareKeys = snapshot.cloudflareKeys
+        cloudflareAccountId = snapshot.cloudflareAccountId
         validationError = ""
         showGuide = false
     }
@@ -526,8 +548,17 @@ object SettingScreen : SearchableSettings {
         subtitle = "Choose one model and manage its encrypted API credentials on this device.",
         icon = painterResource(R.drawable.extension_24px),
         onPreferenceClick = {
-            reloadValues()
             showDialog = true
+            loadingSettings = true
+            scope.launch {
+                try {
+                    reloadValues()
+                } catch (error: Exception) {
+                    validationError = error.message ?: "Could not load AI settings."
+                } finally {
+                    loadingSettings = false
+                }
+            }
         }
     )
     if (showDialog) {
@@ -543,6 +574,9 @@ object SettingScreen : SearchableSettings {
                         .heightIn(max = 520.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
+                    if (loadingSettings) {
+                        Text("Loading encrypted AI settings…")
+                    } else {
                     Text("Select exactly one AI model for chapter translation. Built-in translation is configured separately in the reader.")
                     Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth()) {
@@ -756,6 +790,7 @@ object SettingScreen : SearchableSettings {
                         },
                         style = MaterialTheme.typography.bodySmall
                     )
+                    }
                 }
             },
             confirmButton = {
