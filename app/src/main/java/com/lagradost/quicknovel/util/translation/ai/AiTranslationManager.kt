@@ -169,7 +169,10 @@ class AiTranslationManager(context: Context) {
         var currentLength = 0
         chunks.forEachIndexed { chunkId, chunk ->
             val text = chunk.third
-            if (current.isNotEmpty() && currentLength + text.length > MAX_BATCH_CHARS) {
+            if (current.isNotEmpty() && (
+                    currentLength + text.length > MAX_BATCH_CHARS ||
+                    current.size >= MAX_BATCH_CHUNKS
+                )) {
                 batches.add(current)
                 current = mutableListOf()
                 currentLength = 0
@@ -365,6 +368,15 @@ class AiTranslationManager(context: Context) {
                         }
                         val bodyObject: Any = when {
                             isGemini -> mapOf("model" to model, "input" to prompt, "store" to false)
+                            provider == AiTranslationSettings.PROVIDER_CLOUDFLARE -> mapOf(
+                                "model" to model,
+                                "messages" to listOf(mapOf("role" to "user", "content" to prompt)),
+                                // GLM-4.7 Flash supports JSON mode. Translation and context
+                                // analysis both require machine-readable JSON, not chain-of-thought.
+                                "response_format" to mapOf("type" to "json_object"),
+                                "chat_template_kwargs" to mapOf("enable_thinking" to false),
+                                "max_completion_tokens" to 8192
+                            )
                             else -> mapOf("model" to model, "messages" to listOf(mapOf("role" to "user", "content" to prompt)))
                         }
                         val body = DataStore.mapper.writeValueAsBytes(bodyObject)
@@ -692,6 +704,9 @@ class AiTranslationManager(context: Context) {
         private val translationMutex = Mutex()
         private const val CACHE_PIPELINE_VERSION = "translation-pipeline-v2"
         private const val MAX_BATCH_CHARS = 3000
+        // A character-only limit can still pack dozens of tiny paragraphs into one
+        // response. Cap both dimensions to keep structured output reliably complete.
+        private const val MAX_BATCH_CHUNKS = 16
         private const val MAX_CHUNK_CHARS = 1200
         private const val MAX_ANALYSIS_CHARS = 18000
         private const val MAX_GLOSSARY_ENTRIES = 100
