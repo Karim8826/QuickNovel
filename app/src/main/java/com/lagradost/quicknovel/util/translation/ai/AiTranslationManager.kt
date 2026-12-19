@@ -265,10 +265,8 @@ class AiTranslationManager(context: Context) {
                         if (original.isNotBlank() && result.isBlank()) {
                             throw IllegalStateException("AI provider returned an empty translation for a requested chunk.")
                         }
-                        if (from.contains("Chinese", ignoreCase = true) || from.trim().startsWith("zh", ignoreCase = true)) {
-                            if (AiTranslationIntegrity.containsObviousUntranslatedCjk(result)) {
-                                throw IllegalStateException("AI provider left a substantial Chinese phrase untranslated in chunk $id. Retrying this batch.")
-                            }
+                        if (AiTranslationIntegrity.containsObviousUntranslatedSource(result, from)) {
+                            throw IllegalStateException("AI provider left a substantial source-language phrase untranslated in chunk $id. Retrying this batch.")
                         }
                     }
                     parsed = candidate
@@ -312,6 +310,9 @@ class AiTranslationManager(context: Context) {
                     }
                     .joinToString("")
             }
+        }
+        if (completed.any { AiTranslationIntegrity.containsObviousUntranslatedSource(it, from) }) {
+            throw IllegalStateException("The assembled chapter still contains substantial untranslated source-language text. Completed chunks were retained for retry.")
         }
         writeCache(cacheFile, completed)
         partialFile.delete()
