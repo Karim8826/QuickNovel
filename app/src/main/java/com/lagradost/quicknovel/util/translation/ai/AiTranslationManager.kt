@@ -201,8 +201,14 @@ class AiTranslationManager(context: Context) {
             "provider=$provider model=$model chapterIndex=$chapterIndex chunks=${chunks.size} batches=$total pending=${batches.sumOf { batch -> batch.count { translated[it.first] == null } }}"
         )
 
-        val providerKeys = AiTranslationSettings.getProviderKeys(appContext, provider)
-            .ifEmpty { listOf(apiKey) }
+        val savedProviderKeys = AiTranslationSettings.getProviderKeys(appContext, provider)
+        val activeKeyIndex = AiTranslationSettings.getActiveProviderKeyIndex(appContext, provider)
+        val orderedProviderKeys = savedProviderKeys.drop(activeKeyIndex) + savedProviderKeys.take(activeKeyIndex)
+        val usableProviderKeys = orderedProviderKeys.filter { key ->
+            AiTranslationSettings.getProviderKeyStatus(appContext, provider, key) !in
+                setOf("Quota exhausted", "Invalid key", "Access denied")
+        }
+        val providerKeys = usableProviderKeys.ifEmpty { orderedProviderKeys }.ifEmpty { listOf(apiKey) }
         // Keep concurrency bounded and distribute requests across saved credentials.
         // Two in-flight requests per key is a conservative starting point for free tiers.
         val parallelism = minOf(MAX_PARALLEL_BATCH_REQUESTS, maxOf(2, providerKeys.size * 2))
