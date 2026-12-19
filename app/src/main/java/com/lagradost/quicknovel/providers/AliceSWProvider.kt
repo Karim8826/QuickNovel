@@ -37,6 +37,7 @@ data class AliceSWExportBook(
     val author: String?,
     val description: String?,
     val chapters: List<AliceSWExportChapter>,
+    val posterUrl: String? = null,
     val language: String = "zh"
 )
 
@@ -483,6 +484,7 @@ object AliceSWProvider : MainAPI() {
             author = translated(originalAuthor, translations),
             description = translated(originalDescription, translations),
             chapters = chapters,
+            posterUrl = book.string("cover_url", "cover", "coverUrl")?.let { fixUrl(it) },
             language = epubLanguage(book.string("language_code", "language", "lang"))
         )
     }
