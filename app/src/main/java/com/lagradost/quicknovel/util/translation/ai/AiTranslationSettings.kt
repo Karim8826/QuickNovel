@@ -16,6 +16,7 @@ object AiTranslationSettings {
     private const val CLOUDFLARE_KEYS = "cloudflare_keys"
     private const val ACTIVE_CLOUDFLARE_KEY = "active_cloudflare_key"
     private const val CLOUDFLARE_ACCOUNT_ID = "cloudflare_account_id"
+    private const val CLOUDFLARE_ACCOUNT_IDS = "cloudflare_account_ids"
     private const val PROVIDER = "provider"
     private const val AUTO_ROTATION_PREFIX = "auto_key_rotation_"
 
@@ -113,11 +114,61 @@ object AiTranslationSettings {
     fun getCohereKeys(context: Context): List<String> = getProviderKeys(context, PROVIDER_COHERE)
     fun saveCohereKeys(context: Context, keys: List<String>) = saveProviderKeys(context, PROVIDER_COHERE, keys)
 
+    /** Legacy single-account accessor retained for migration and older UI callers. */
     fun getCloudflareAccountId(context: Context): String =
         preferences(context).getString(CLOUDFLARE_ACCOUNT_ID, "").orEmpty().trim()
 
+    /**
+     * Each Cloudflare token is paired with its own account ID using a SHA-256 token
+     * fingerprint as the encrypted preference key. The legacy account ID is used only
+     * for the currently selected token until the user saves explicit pairs.
+     */
+    fun getCloudflareAccountId(context: Context, apiToken: String): String {
+        val prefs = preferences(context)
+        val tokenId = keyFingerprint(apiToken)
+        val stored = prefs.getString(CLOUDFLARE_ACCOUNT_IDS, "").orEmpty()
+        val mapped = stored.lineSequence().mapNotNull { line ->
+            val split = line.indexOf('=')
+            if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
+        }.toMap()
+        mapped[tokenId]?.let { return it }
+        return if (getActiveProviderKey(context, PROVIDER_CLOUDFLARE) == apiToken) {
+            getCloudflareAccountId(context)
+        } else ""
+    }
+
+    fun getCloudflareAccountIds(context: Context): List<String> {
+        return getProviderKeys(context, PROVIDER_CLOUDFLARE).map { token ->
+            getCloudflareAccountId(context, token)
+        }
+    }
+
+    fun saveCloudflareAccountIds(context: Context, credentials: Map<String, String>) {
+        val cleaned = credentials.mapNotNull { (token, accountId) ->
+            val id = accountId.trim()
+            if (token.isBlank() || id.isBlank()) null else {
+                require(id.matches(Regex("[a-fA-F0-9]{32}"))) {
+                    "Each Cloudflare Account ID must contain exactly 32 hexadecimal characters."
+                }
+                keyFingerprint(token) to id
+            }
+        }.toMap()
+        preferences(context).edit().putString(
+            CLOUDFLARE_ACCOUNT_IDS,
+            cleaned.entries.joinToString("\n") { "${it.key}=${it.value}" }
+        ).apply()
+    }
+
     fun saveCloudflareAccountId(context: Context, accountId: String) {
         preferences(context).edit().putString(CLOUDFLARE_ACCOUNT_ID, accountId.trim()).apply()
+        val active = getActiveProviderKey(context, PROVIDER_CLOUDFLARE)
+        if (!active.isNullOrBlank() && accountId.isNotBlank()) {
+            val existing = getCloudflareAccountIds(context).toMutableList()
+            val keys = getProviderKeys(context, PROVIDER_CLOUDFLARE)
+            val index = keys.indexOf(active)
+            if (index >= 0) existing[index] = accountId.trim()
+            saveCloudflareAccountIds(context, keys.zip(existing).toMap())
+        }
     }
 
     fun getActiveProviderKeyIndex(context: Context, provider: String): Int {
