@@ -174,7 +174,7 @@ object AiTranslationEpubManager {
                 "The translated EPUB is missing one or more saved chapters."
             }
 
-            val localEpub = files.localEpubFile()
+            val localEpub = File(files.directoryFile(), "ai_${files.localEpubFile().name}")
             writeAtomically(localEpub) { output ->
                 EpubWriter().write(epub, output)
                 output.flush()
