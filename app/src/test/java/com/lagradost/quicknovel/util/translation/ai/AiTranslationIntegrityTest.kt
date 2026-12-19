@@ -44,4 +44,19 @@ class AiTranslationIntegrityTest {
         val source = "漢字かなカナ".repeat(50)
         assertEquals(source, AiTranslationIntegrity.splitParagraph(source, 17).joinToString(""))
     }
+
+    @Test
+    fun untranslatedSourceDetectionHandlesChineseJapaneseKoreanAndAuto() {
+        assertTrue(AiTranslationIntegrity.containsObviousUntranslatedSource("This is English 这是没有翻译的句子", "zh"))
+        assertTrue(AiTranslationIntegrity.containsObviousUntranslatedSource("English これは翻訳されていない文章です", "ja"))
+        assertTrue(AiTranslationIntegrity.containsObviousUntranslatedSource("English 번역되지 않은 문장입니다", "ko"))
+        assertTrue(AiTranslationIntegrity.containsObviousUntranslatedSource("Mixed text 这是未翻译的内容", "auto"))
+    }
+
+    @Test
+    fun untranslatedSourceDetectionAllowsShortNamesAndIgnoresOtherLanguages() {
+        assertFalse(AiTranslationIntegrity.containsObviousUntranslatedSource("Li Wei and 小龙", "zh"))
+        assertFalse(AiTranslationIntegrity.containsObviousUntranslatedSource("This is English text", "auto"))
+        assertFalse(AiTranslationIntegrity.containsObviousUntranslatedSource("これは日本語です", "zh"))
+    }
 }
