@@ -6,6 +6,23 @@ import org.junit.Test
 
 class AiTranslationResponseParserTest {
     @Test
+    fun extractsJsonObjectFromMarkdownFenceOrPreamble() {
+        val fenced = """```json
+{"summary":"chapter summary","glossary":[]}
+```"""
+        val preamble = """Here is the requested result:
+{"summary":"chapter summary","glossary":[]}"""
+        assertEquals(
+            "chapter summary",
+            AiTranslationResponseParser.parseJsonObject(fenced, "Cloudflare").path("summary").asText()
+        )
+        assertEquals(
+            "chapter summary",
+            AiTranslationResponseParser.parseJsonObject(preamble, "Cloudflare").path("summary").asText()
+        )
+    }
+
+    @Test
     fun parsesStandardChatCompletionText() {
         val response = """{"choices":[{"message":{"role":"assistant","content":"translated text"},"finish_reason":"stop"}]}"""
         assertEquals("translated text", AiTranslationResponseParser.parseOpenAiCompatible(response, "Groq"))
