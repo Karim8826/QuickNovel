@@ -89,6 +89,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1146,11 +1147,15 @@ class ReadActivityViewModel : ViewModel() {
                     details = "provider=${AiTranslationSettings.getProvider(appContext)} chapterIndex=$chapterIndex",
                     error = error
                 )
-                Toast.makeText(
-                    appContext,
-                    "AI translation failed. Showing the original chapter text.",
-                    Toast.LENGTH_LONG
-                ).show()
+                // Translation may be running on Dispatchers.IO. Toast must be
+                // created and shown on a thread with the main Looper.
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        appContext,
+                        "AI translation failed. Showing the original chapter text.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
                 return text to spans
             }
             return getFinalTranslatedText(spans, translatedList)
