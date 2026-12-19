@@ -37,8 +37,8 @@ data class AliceSWExportBook(
     val author: String?,
     val description: String?,
     val chapters: List<AliceSWExportChapter>,
-    val posterUrl: String? = null,
-    val language: String = "zh"
+    val language: String = "zh",
+    val posterUrl: String? = null
 )
 
 /**
