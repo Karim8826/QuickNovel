@@ -1168,7 +1168,7 @@ class ReadActivityViewModel : ViewModel() {
                         spans[index].text.isBlank() ||
                         translatedList[index].isNotBlank()
                 }
-            if (hasCompleteTranslation && book is QuickBook) {
+            if (hasCompleteTranslation && book is QuickBook && book.data.meta.apiName == "AliceSW") {
                 try {
                     AiTranslationEpubManager.saveTranslatedChapter(
                         context = appContext,

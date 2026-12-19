@@ -3,6 +3,8 @@ package com.lagradost.quicknovel.downloader
 import android.content.Context
 import android.graphics.Bitmap
 import com.lagradost.quicknovel.QuickBook
+import com.lagradost.quicknovel.BookDownloader2
+import com.lagradost.quicknovel.BookDownloader2Helper
 import com.lagradost.quicknovel.ui.common.ImmutableSearchResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -14,7 +16,6 @@ import me.ag2s.epublib.epub.EpubWriter
 import org.jsoup.nodes.TextNode
 import java.io.File
 import java.io.FileOutputStream
-import java.util.BitSet
 import java.util.concurrent.ConcurrentHashMap
 
 /**
