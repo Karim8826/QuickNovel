@@ -195,6 +195,7 @@ object BookReader {
                         response.author,
                         response.name,
                         response.apiName,
+                        response.url,
                     ),
                     response.posterUrl,
                     response.loadData.chapters.sortedBy { it.index }.map { data ->

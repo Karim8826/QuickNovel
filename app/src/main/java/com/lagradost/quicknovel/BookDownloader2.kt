@@ -167,6 +167,8 @@ data class QuickStreamMetaData(
     val author: String?,
     val name: String,
     val apiName: String,
+    /** Original provider URL retained for persistent translated downloads. */
+    val sourceUrl: String? = null,
 )
 
 data class QuickStreamData(

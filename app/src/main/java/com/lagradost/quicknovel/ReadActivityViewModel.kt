@@ -45,6 +45,7 @@ import com.lagradost.quicknovel.downloader.BookDownloader.downloadChapter
 import com.lagradost.quicknovel.downloader.BookFileHandle
 import com.lagradost.quicknovel.downloader.BookFiles.resetApiLastRequestTime
 import com.lagradost.quicknovel.downloader.BookReader
+import com.lagradost.quicknovel.downloader.AiTranslationEpubManager
 import com.lagradost.quicknovel.downloader.BookState
 import com.lagradost.quicknovel.downloader.copy
 import com.lagradost.quicknovel.mvvm.Resource
@@ -1157,6 +1158,35 @@ class ReadActivityViewModel : ViewModel() {
                     ).show()
                 }
                 return text to spans
+            }
+            // Save only complete AI translations from streamed novels. The manager
+            // persists each chapter and rebuilds the EPUB in QuickNovel's normal download
+            // directory; the legacy translation path remains completely separate.
+            val hasCompleteTranslation = translatedList.size == spans.size &&
+                spans.indices.all { index ->
+                    spans[index].text.getSpans<AsyncDrawableSpan>().isNotEmpty() ||
+                        spans[index].text.isBlank() ||
+                        translatedList[index].isNotBlank()
+                }
+            if (hasCompleteTranslation && book is QuickBook) {
+                try {
+                    AiTranslationEpubManager.saveTranslatedChapter(
+                        context = appContext,
+                        book = book as QuickBook,
+                        chapterIndex = chapterIndex,
+                        translatedParagraphs = translatedList,
+                        poster = book.poster()
+                    )
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (saveError: Exception) {
+                    QuickNovelDiagnostics.failure(
+                        tag = "QuickNovelAI",
+                        operation = "save_translated_epub_chapter",
+                        details = "chapterIndex=$chapterIndex",
+                        error = saveError
+                    )
+                }
             }
             return getFinalTranslatedText(spans, translatedList)
         }
