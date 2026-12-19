@@ -55,9 +55,10 @@ internal object AiTranslationIntegrity {
      */
     fun containsObviousUntranslatedCjk(text: String): Boolean {
         var run = 0
-        text.codePoints().forEach { cp ->
-            val isCjk = cp in 0x3400..0x4DBF || cp in 0x4E00..0x9FFF ||
-                cp in 0xF900..0xFAFF || cp in 0x20000..0x2FA1F
+        for (character in text) {
+            val isCjk = character in '\u3400'..'\u4DBF' ||
+                character in '\u4E00'..'\u9FFF' ||
+                character in '\uF900'..'\uFAFF'
             if (isCjk) {
                 run++
                 if (run >= 5) return true
