@@ -4,16 +4,23 @@ import android.content.Context
 import com.lagradost.quicknovel.DataStore
 import com.lagradost.quicknovel.util.QuickNovelDiagnostics
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 
 internal data class AiNovelContext(
@@ -194,10 +201,21 @@ class AiTranslationManager(context: Context) {
             "provider=$provider model=$model chapterIndex=$chapterIndex chunks=${chunks.size} batches=$total pending=${batches.sumOf { batch -> batch.count { translated[it.first] == null } }}"
         )
 
-        batches.forEachIndexed { batchIndex, batch ->
-            coroutineContext.ensureActive()
-            val pendingBatch = batch.filter { translated[it.first] == null }
-            if (pendingBatch.isNotEmpty()) {
+        val providerKeys = AiTranslationSettings.getProviderKeys(appContext, provider)
+            .ifEmpty { listOf(apiKey) }
+        // Keep concurrency bounded and distribute requests across saved credentials.
+        // Two in-flight requests per key is a conservative starting point for free tiers.
+        val parallelism = minOf(MAX_PARALLEL_BATCH_REQUESTS, maxOf(2, providerKeys.size * 2))
+        val checkpointMutex = Mutex()
+        val completedBatches = AtomicInteger(0)
+        coroutineScope {
+            val requestSemaphore = Semaphore(parallelism)
+            val jobs = batches.mapIndexed { batchIndex, batch ->
+                async {
+                    requestSemaphore.withPermit {
+                        coroutineContext.ensureActive()
+                        val pendingBatch = batch.filter { translated[it.first] == null }
+                        if (pendingBatch.isNotEmpty()) {
             val payload = DataStore.mapper.writeValueAsString(
                 pendingBatch.map { (id, text) -> mapOf("id" to id, "text" to text) }
             )
@@ -234,7 +252,8 @@ class AiTranslationManager(context: Context) {
             for (responseAttempt in 0..MAX_RESPONSE_FORMAT_RETRIES) {
                 // Network/auth/quota failures are handled by request() and must not be
                 // mistaken for malformed model output or retried under this policy.
-                val response = request(apiKey, model, prompt, provider)
+                val batchKey = providerKeys[batchIndex % providerKeys.size]
+                val response = request(batchKey, model, prompt, provider)
                 try {
                     val candidate = parseTranslations(response, pendingBatch.map { it.first })
                     if (candidate.keys != expectedIds) {
@@ -271,10 +290,17 @@ class AiTranslationManager(context: Context) {
                 "ai_translation_batch_response_parsed",
                 "provider=$provider model=$model chapterIndex=$chapterIndex batch=${batchIndex + 1}/$total translatedChunks=${accepted.size}"
             )
-            pendingBatch.forEach { (id, _) -> translated[id] = accepted.getValue(id) }
-            writePartialCache(partialFile, translated)
+            checkpointMutex.withLock {
+                pendingBatch.forEach { (id, _) -> translated[id] = accepted.getValue(id) }
+                writePartialCache(partialFile, translated)
             }
-            progress(batchIndex + 1, total)
+            }
+            val finished = completedBatches.incrementAndGet()
+            progress(finished, total)
+                    }
+                }
+            }
+            jobs.awaitAll()
         }
 
         val completed = paragraphs.mapIndexed { paragraphIndex, paragraph ->
@@ -363,9 +389,10 @@ class AiTranslationManager(context: Context) {
         provider: String,
         attemptedKeys: Set<String> = emptySet()
     ): String {
-        // Read the currently selected key for every batch. This matters after an earlier
-        // batch automatically moved to another key in the same provider/model pool.
-        val selectedKey = AiTranslationSettings.getActiveProviderKey(appContext, provider) ?: apiKey
+        // The caller assigns each concurrent batch a specific key. Do not replace it with
+        // the globally selected key here: doing so would send every parallel request through
+        // one credential and defeat per-key scheduling.
+        val selectedKey = apiKey
         var lastError: Exception? = null
         repeat(MAX_SERVER_RETRIES + 1) { attempt ->
             coroutineContext.ensureActive()
@@ -377,7 +404,7 @@ class AiTranslationManager(context: Context) {
                         AiTranslationSettings.PROVIDER_COHERE -> "https://api.cohere.com/v2/chat"
                         AiTranslationSettings.PROVIDER_GROQ -> "https://api.groq.com/openai/v1/chat/completions"
                         AiTranslationSettings.PROVIDER_CLOUDFLARE -> {
-                            val accountId = AiTranslationSettings.getCloudflareAccountId(appContext)
+                            val accountId = AiTranslationSettings.getCloudflareAccountId(appContext, selectedKey)
                             if (accountId.isBlank()) throw IllegalStateException("Add your Cloudflare Account ID in AI Translation settings.")
                             "https://api.cloudflare.com/client/v4/accounts/$accountId/ai/v1/chat/completions"
                         }
@@ -728,9 +755,10 @@ class AiTranslationManager(context: Context) {
     private class RetryableAiException(message: String, val retryAfterMs: Long? = null) : Exception(message)
 
     companion object {
-        // One request at a time prevents concurrent chapter loads from racing glossary updates
-        // or exhausting a free-tier request-per-minute limit.
+        // Serialize chapter context/checkpoint ownership while allowing bounded parallel
+        // batches within a chapter. This prevents concurrent chapter loads from racing context.
         private val translationMutex = Mutex()
+        private const val MAX_PARALLEL_BATCH_REQUESTS = 6
         private const val CACHE_PIPELINE_VERSION = "translation-pipeline-v2"
         private const val MAX_BATCH_CHARS = 3000
         // A character-only limit can still pack dozens of tiny paragraphs into one
