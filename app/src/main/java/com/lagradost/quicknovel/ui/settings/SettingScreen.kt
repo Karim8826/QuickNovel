@@ -759,6 +759,13 @@ private data class AiSettingsSnapshot(
                             ) {
                                 Text(if (index == activeKeyIndex) "● Active for next request" else "Make this key active")
                             }
+                            if (status != "Not checked") {
+                                TextButton(
+                                    onClick = {
+                                        AiTranslationSettings.resetProviderKeyStatus(context, provider, key)
+                                    }
+                                ) { Text("Reset status") }
+                            }
                         }
                         Text("Add keys on separate lines. Remove a key by deleting its line. There is no app-imposed key count limit.",
                             style = MaterialTheme.typography.bodySmall)
