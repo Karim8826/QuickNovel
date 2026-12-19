@@ -373,7 +373,9 @@ class AiTranslationManager(context: Context) {
                                 "messages" to listOf(mapOf("role" to "user", "content" to prompt)),
                                 // GLM-4.7 Flash supports JSON mode. Translation and context
                                 // analysis both require machine-readable JSON, not chain-of-thought.
-                                "response_format" to mapOf("type" to "json_object"),
+                                // Cloudflare's published JSON Mode support list does not
+                                // currently include GLM-4.7 Flash. Do not send response_format:
+                                // it may be rejected even though the generic schema exposes it.
                                 "chat_template_kwargs" to mapOf("enable_thinking" to false),
                                 "max_completion_tokens" to 8192
                             )
