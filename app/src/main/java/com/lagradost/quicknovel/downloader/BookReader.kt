@@ -412,9 +412,11 @@ object BookReader {
                 readStream.copyTo(writeStream)
             }
             writeStream.flush()
-            ImmutableSearchResponse.setEpubSize(handle.id, 1)
-            updateState(handle.id, notify = false) {
-                copy(epubSize = 1)
+            if (response.apiName != AI_IMPORT_SOURCE) {
+                ImmutableSearchResponse.setEpubSize(handle.id, 1)
+                updateState(handle.id, notify = false) {
+                    copy(epubSize = 1)
+                }
             }
             return@withContext
         }
