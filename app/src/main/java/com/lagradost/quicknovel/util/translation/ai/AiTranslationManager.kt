@@ -227,23 +227,45 @@ class AiTranslationManager(context: Context) {
                 "ai_translation_batch_start",
                 "provider=$provider model=$model chapterIndex=$chapterIndex batch=${batchIndex + 1}/$total chunks=${pendingBatch.size} characters=${pendingBatch.sumOf { it.second.length }}"
             )
-            val parsed = parseTranslations(request(apiKey, model, prompt, provider), pendingBatch.map { it.first })
+            val expectedIds = pendingBatch.map { it.first }.toSet()
+            var parsed: Map<Int, String>? = null
+            var lastFormatError: IllegalStateException? = null
+            for (responseAttempt in 0..MAX_RESPONSE_FORMAT_RETRIES) {
+                // Network/auth/quota failures are handled by request() and must not be
+                // mistaken for malformed model output or retried under this policy.
+                val response = request(apiKey, model, prompt, provider)
+                try {
+                    val candidate = parseTranslations(response, pendingBatch.map { it.first })
+                    if (candidate.keys != expectedIds) {
+                        throw IllegalStateException("AI provider returned missing, extra or invalid chunk IDs.")
+                    }
+                    pendingBatch.forEach { (id, original) ->
+                        val result = candidate[id]
+                            ?: throw IllegalStateException("AI provider returned an incomplete translation batch.")
+                        if (original.isNotBlank() && result.isBlank()) {
+                            throw IllegalStateException("AI provider returned an empty translation for a requested chunk.")
+                        }
+                    }
+                    parsed = candidate
+                    lastFormatError = null
+                    break
+                } catch (formatError: IllegalStateException) {
+                    lastFormatError = formatError
+                    QuickNovelDiagnostics.event(
+                        "ai_translation_response_format_retry",
+                        "provider=$provider model=$model chapterIndex=$chapterIndex batch=${batchIndex + 1}/$total attempt=${responseAttempt + 1} maxAttempts=${MAX_RESPONSE_FORMAT_RETRIES + 1}"
+                    )
+                    if (responseAttempt >= MAX_RESPONSE_FORMAT_RETRIES) throw formatError
+                    delay(750L * (responseAttempt + 1))
+                }
+            }
+            val accepted = parsed ?: throw (lastFormatError
+                ?: IllegalStateException("AI provider did not return a valid translation batch."))
             QuickNovelDiagnostics.event(
                 "ai_translation_batch_response_parsed",
-                "provider=$provider model=$model chapterIndex=$chapterIndex batch=${batchIndex + 1}/$total translatedChunks=${parsed.size}"
+                "provider=$provider model=$model chapterIndex=$chapterIndex batch=${batchIndex + 1}/$total translatedChunks=${accepted.size}"
             )
-            val expectedIds = pendingBatch.map { it.first }.toSet()
-            if (parsed.keys != expectedIds) {
-                throw IllegalStateException("${AiTranslationSettings.getProviderDisplayName(provider)} returned missing, extra or invalid chunk IDs. Retry this chapter.")
-            }
-            pendingBatch.forEach { (id, original) ->
-                val result = parsed[id]
-                    ?: throw IllegalStateException("${AiTranslationSettings.getProviderDisplayName(provider)} returned an incomplete translation batch. Retry this chapter.")
-                if (original.isNotBlank() && result.isBlank()) {
-                    throw IllegalStateException("${AiTranslationSettings.getProviderDisplayName(provider)} returned an empty translation for chunk $id. Retry this chapter.")
-                }
-                translated[id] = result
-            }
+            pendingBatch.forEach { (id, _) -> translated[id] = accepted.getValue(id) }
             writePartialCache(partialFile, translated)
             }
             progress(batchIndex + 1, total)
@@ -712,6 +734,9 @@ class AiTranslationManager(context: Context) {
         private const val MAX_ANALYSIS_CHARS = 18000
         private const val MAX_GLOSSARY_ENTRIES = 100
         private const val MAX_SERVER_RETRIES = 2
+        // A successful HTTP response can still contain truncated/invalid JSON. Retry
+        // only that response-format failure, preserving completed batch checkpoints.
+        private const val MAX_RESPONSE_FORMAT_RETRIES = 2
         private const val CONNECT_TIMEOUT_MS = 15000
         private const val READ_TIMEOUT_MS = 120000
     }
