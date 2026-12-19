@@ -730,22 +730,24 @@ object ResultScreen {
                                     }
                                 }
                             }
-                            TextIcon(
-                                "AI EPUB",
-                                R.drawable.translate_24px,
-                            ) {
-                                activity?.let { host ->
-                                    host.startActivity(
-                                        Intent(host, com.lagradost.quicknovel.AliceSWAiExportActivity::class.java)
-                                            .putExtra(
-                                                com.lagradost.quicknovel.AliceSWAiExportActivity.EXTRA_BOOK_URL,
-                                                response.url
-                                            )
-                                            .putExtra(
-                                                com.lagradost.quicknovel.AliceSWAiExportActivity.EXTRA_BOOK_TITLE,
-                                                response.name
-                                            )
-                                    )
+                            if (response.apiName == "AliceSW") {
+                                TextIcon(
+                                    "AI EPUB",
+                                    R.drawable.translate_24px,
+                                ) {
+                                    activity?.let { host ->
+                                        host.startActivity(
+                                            Intent(host, com.lagradost.quicknovel.AliceSWAiExportActivity::class.java)
+                                                .putExtra(
+                                                    com.lagradost.quicknovel.AliceSWAiExportActivity.EXTRA_BOOK_URL,
+                                                    response.url
+                                                )
+                                                .putExtra(
+                                                    com.lagradost.quicknovel.AliceSWAiExportActivity.EXTRA_BOOK_TITLE,
+                                                    response.name
+                                                )
+                                        )
+                                    }
                                 }
                             }
                             TextIcon(

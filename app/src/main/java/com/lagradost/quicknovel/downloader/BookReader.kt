@@ -379,7 +379,6 @@ object BookReader {
             response.author?.let {
                 metadata.otherProperties[QName(QN_AUTHOR)] = it
             }
-            metadata.otherProperties[QName(QN_AUTHOR)] = response.name
 
             try {
                 val scheme = response.url.toUri().scheme
