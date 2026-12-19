@@ -1,11 +1,6 @@
 package com.mihon.presentation.settings
 
 import com.mihon.presentation.settings.widget.ColorPreferenceWidget
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -39,18 +34,14 @@ fun StatusWrapper(
     highlightKey: String?,
     content: @Composable () -> Unit,
 ) {
-    val enabled = item.enabled
+    // Disabled preferences are not rendered. Wrapping every visible row in
+    // AnimatedVisibility adds a transition/layout node to the entire settings list,
+    // even though almost all settings are permanently enabled.
+    if (!item.enabled) return
     val highlighted = item.title == highlightKey
-    AnimatedVisibility(
-        visible = enabled,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
-        content = {
-            CompositionLocalProvider(
-                LocalPreferenceHighlighted provides highlighted,
-                content = content,
-            )
-        },
+    CompositionLocalProvider(
+        LocalPreferenceHighlighted provides highlighted,
+        content = content,
     )
 }
 
