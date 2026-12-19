@@ -71,6 +71,7 @@ class AliceSWAiExportWorker(
     }
 
     private val notificationId = abs(id.hashCode()).coerceAtLeast(1)
+    private val terminalNotificationId = notificationId xor 0x40000000
     private val notifications by lazy {
         applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     }
@@ -250,7 +251,7 @@ class AliceSWAiExportWorker(
                 "AliceSW cover redirected to an insecure URL."
             }
             if (connection.responseCode !in 200..299) return@withContext null
-            val declaredLength = connection.contentLengthLong
+            val declaredLength = connection.contentLength.toLong()
             if (declaredLength > MAX_COVER_BYTES) {
                 throw IllegalStateException("AliceSW cover image is too large.")
             }
@@ -303,7 +304,7 @@ class AliceSWAiExportWorker(
                 .setOngoing(false)
                 .setProgress(0, 0, false)
                 .build()
-            notifications.notify(notificationId, notification)
+            notifications.notify(terminalNotificationId, notification)
         }.onFailure { error ->
             QuickNovelDiagnostics.failure(
                 "QuickNovelAI",
