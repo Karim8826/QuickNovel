@@ -58,6 +58,11 @@ object AiTranslationEpubManager {
         check(targetDirectory.exists() || targetDirectory.mkdirs()) {
             "Unable to create the AI EPUB directory."
         }
+        // Migration is performed from hasTranslatedChapter(), which runs once per
+        // selected chapter. Without a durable marker this would repeatedly scan and
+        // reread every legacy checkpoint, producing quadratic I/O for large books.
+        val migrationMarker = File(targetDirectory, ".ai_epub_legacy_migration_complete")
+        if (migrationMarker.isFile) return
         legacyDirectory.listFiles()?.forEach { source ->
             if (!Regex("^ai_translated_(\\d+)\\.txt$").matches(source.name)) return@forEach
             val sourceContent = runCatching { source.readText(Charsets.UTF_8) }.getOrNull()
@@ -90,6 +95,12 @@ object AiTranslationEpubManager {
                 oldPoster.inputStream().use { input -> input.copyTo(output) }
                 output.flush()
             }
+        }
+        // Write the marker last: if any copy fails, the next worker run retries
+        // migration instead of treating a partially copied legacy directory as done.
+        writeAtomically(migrationMarker) { output ->
+            output.write("complete".toByteArray(Charsets.UTF_8))
+            output.flush()
         }
     }
 
