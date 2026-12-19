@@ -498,7 +498,7 @@ private data class AiSettingsSnapshot(
     val cohereKeys: String,
     val groqKeys: String,
     val cloudflareKeys: String,
-    val cloudflareAccountId: String,
+    val cloudflareAccountIds: String,
 )
 
 @Composable private fun AiTranslationSettingsPreference() {
@@ -513,7 +513,7 @@ private data class AiSettingsSnapshot(
     var cohereKeys by remember { mutableStateOf("") }
     var groqKeys by remember { mutableStateOf("") }
     var cloudflareKeys by remember { mutableStateOf("") }
-    var cloudflareAccountId by remember { mutableStateOf("") }
+    var cloudflareAccountIds by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf("") }
     var showGuide by remember { mutableStateOf(false) }
 
@@ -544,7 +544,7 @@ private data class AiSettingsSnapshot(
                 cohereKeys = AiTranslationSettings.getCohereKeys(context).joinToString("\n"),
                 groqKeys = AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_GROQ).joinToString("\n"),
                 cloudflareKeys = AiTranslationSettings.getProviderKeys(context, AiTranslationSettings.PROVIDER_CLOUDFLARE).joinToString("\n"),
-                cloudflareAccountId = AiTranslationSettings.getCloudflareAccountId(context),
+                cloudflareAccountIds = AiTranslationSettings.getCloudflareAccountIds(context).joinToString("\n"),
             )
         }
         provider = snapshot.provider
@@ -554,7 +554,7 @@ private data class AiSettingsSnapshot(
         cohereKeys = snapshot.cohereKeys
         groqKeys = snapshot.groqKeys
         cloudflareKeys = snapshot.cloudflareKeys
-        cloudflareAccountId = snapshot.cloudflareAccountId
+        cloudflareAccountIds = snapshot.cloudflareAccountIds
         validationError = ""
         showGuide = false
     }
@@ -655,11 +655,12 @@ private data class AiSettingsSnapshot(
                         )
                         else -> {
                             OutlinedTextField(
-                                value = cloudflareAccountId,
-                                onValueChange = { cloudflareAccountId = it; validationError = "" },
-                                label = { Text("Cloudflare Account ID") },
+                                value = cloudflareAccountIds,
+                                onValueChange = { cloudflareAccountIds = it; validationError = "" },
+                                label = { Text("Cloudflare Account IDs — one per token, same order") },
                                 modifier = Modifier.fillMaxWidth(),
-                                singleLine = true
+                                minLines = 2,
+                                maxLines = 4
                             )
                             OutlinedTextField(
                                 value = cloudflareKeys,
@@ -820,16 +821,18 @@ private data class AiSettingsSnapshot(
                         AiTranslationSettings.PROVIDER_CLOUDFLARE to AiTranslationSettings.normalizeKeys(cloudflareKeys.lines())
                     )
                     when {
-                        provider == AiTranslationSettings.PROVIDER_CLOUDFLARE && cloudflareAccountId.isBlank() ->
-                            validationError = "Enter the Cloudflare Account ID as well as an API token."
-                        provider == AiTranslationSettings.PROVIDER_CLOUDFLARE && !cloudflareAccountId.matches(Regex("[a-fA-F0-9]{32}")) ->
-                            validationError = "The Cloudflare Account ID should be 32 hexadecimal characters."
+                        provider == AiTranslationSettings.PROVIDER_CLOUDFLARE && cloudflareAccountIds.lines().map { it.trim() }.filter { it.isNotBlank() }.size != keySets.getValue(AiTranslationSettings.PROVIDER_CLOUDFLARE).size ->
+                            validationError = "Enter one Cloudflare Account ID for every API token, in the same order."
+                        provider == AiTranslationSettings.PROVIDER_CLOUDFLARE && cloudflareAccountIds.lines().map { it.trim() }.filter { it.isNotBlank() }.any { !it.matches(Regex("[a-fA-F0-9]{32}")) } ->
+                            validationError = "Each Cloudflare Account ID should be 32 hexadecimal characters."
                         else -> {
                             runCatching {
                                 keySets.forEach { (keyProvider, keys) ->
                                     AiTranslationSettings.saveProviderKeys(context, keyProvider, keys)
                                 }
-                                AiTranslationSettings.saveCloudflareAccountId(context, cloudflareAccountId)
+                                val cloudflareTokens = keySets.getValue(AiTranslationSettings.PROVIDER_CLOUDFLARE)
+                                val cloudflareIds = cloudflareAccountIds.lines().map { it.trim() }.filter { it.isNotBlank() }
+                                AiTranslationSettings.saveCloudflareAccountIds(context, cloudflareTokens.zip(cloudflareIds).toMap())
                                 AiTranslationSettings.setProvider(context, provider)
                             }.onSuccess {
                                 showDialog = false
