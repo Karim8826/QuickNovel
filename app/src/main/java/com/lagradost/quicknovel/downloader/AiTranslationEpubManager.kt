@@ -16,7 +16,6 @@ import kotlinx.coroutines.withContext
 import me.ag2s.epublib.domain.MediaTypes
 import me.ag2s.epublib.domain.Resource
 import me.ag2s.epublib.epub.EpubWriter
-import org.jsoup.nodes.TextNode
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -28,6 +27,19 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object AiTranslationEpubManager {
     private val bookLocks = ConcurrentHashMap<Int, Mutex>()
+
+    /** Escape text nodes using XML's built-in entities only (not HTML-only named entities). */
+    private fun escapeXmlText(value: String): String = buildString(value.length) {
+        value.forEach { character ->
+            when {
+                character == '&' -> append("&amp;")
+                character == '<' -> append("&lt;")
+                character == '>' -> append("&gt;")
+                character == '\u0000' || (character < ' ' && character != '\t' && character != '\n' && character != '\r') -> Unit
+                else -> append(character)
+            }
+        }
+    }
 
     /** Commit a complete file only after its bytes have been written and synced. */
     private inline fun writeAtomically(file: File, write: (FileOutputStream) -> Unit) {
@@ -78,7 +90,7 @@ object AiTranslationEpubManager {
             val body = translatedParagraphs
                 .filter { it.isNotBlank() }
                 .joinToString("\n") { paragraph ->
-                    "<p>${TextNode(paragraph).outerHtml()}</p>"
+                    "<p>${escapeXmlText(paragraph)}</p>"
                 }
             check(body.isNotBlank()) { "The translated chapter contains no readable text." }
 
@@ -149,7 +161,7 @@ object AiTranslationEpubManager {
             epub.addResource(BookReader.getGeneralCSStyleForEPUBs())
             savedChapters.forEach { (index, chapterTitle, html) ->
                 // packageAsXHtml inserts the title as raw XML text; escape it first.
-                val safeTitle = TextNode(chapterTitle).outerHtml()
+                val safeTitle = escapeXmlText(chapterTitle)
                 val resource = Resource(
                     "ai_chapter_$index",
                     BookReader.packageAsXHtml(safeTitle, html).toByteArray(Charsets.UTF_8),
