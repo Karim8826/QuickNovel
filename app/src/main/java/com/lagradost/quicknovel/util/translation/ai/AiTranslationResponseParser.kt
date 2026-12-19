@@ -4,6 +4,25 @@ import com.lagradost.quicknovel.DataStore
 
 /** Parses the distinct response envelopes used by all supported AI model APIs. */
 internal object AiTranslationResponseParser {
+    fun parseJsonObject(response: String, providerName: String): com.fasterxml.jackson.databind.JsonNode {
+        val cleaned = response.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val json = if (cleaned.startsWith("{")) cleaned else {
+            val start = cleaned.indexOf('{')
+            val end = cleaned.lastIndexOf('}')
+            if (start < 0 || end <= start) {
+                throw IllegalStateException("$providerName returned no JSON object.")
+            }
+            cleaned.substring(start, end + 1)
+        }
+        val root = parseJson(json, providerName)
+        if (!root.isObject) throw IllegalStateException("$providerName returned a non-object JSON response.")
+        return root
+    }
+
     fun parseCohere(response: String): String {
         val root = parseJson(response, "Cohere")
         val finishReason = root.path("finish_reason").asText("")
