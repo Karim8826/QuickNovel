@@ -59,4 +59,40 @@ class AiTranslationIntegrityTest {
         assertFalse(AiTranslationIntegrity.containsObviousUntranslatedSource("This is English text", "auto"))
         assertFalse(AiTranslationIntegrity.containsObviousUntranslatedSource("これは日本語です", "zh"))
     }
+
+    @Test
+    fun untranslatedSourceDetectionDoesNotRejectValidChineseJapaneseTargetScripts() {
+        assertFalse(
+            AiTranslationIntegrity.containsObviousUntranslatedSource(
+                "これは日本語の翻訳文です。漢字も含まれています。",
+                "zh",
+                "ja"
+            )
+        )
+        assertFalse(
+            AiTranslationIntegrity.containsObviousUntranslatedSource(
+                "这是合法的中文翻译内容。",
+                "ja",
+                "zh"
+            )
+        )
+        assertFalse(
+            AiTranslationIntegrity.containsObviousUntranslatedSource(
+                "日本語の文がここにあります",
+                "auto",
+                "ja"
+            )
+        )
+    }
+
+    @Test
+    fun untranslatedSourceDetectionStillFindsDistinctiveJapaneseKanaInChineseTarget() {
+        assertTrue(
+            AiTranslationIntegrity.containsObviousUntranslatedSource(
+                "English text with untranslated Japanese これは未翻訳の文章です",
+                "ja",
+                "zh"
+            )
+        )
+    }
 }
