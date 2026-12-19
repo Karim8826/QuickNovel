@@ -145,7 +145,7 @@ class AiTranslationManager(context: Context) {
                 chapterHashes = novelContext.chapterHashes.toMutableMap()
             )
             try {
-                if (analyzeChapter(apiKey, model, provider, sourceText, from, to, chapterIndex, candidateContext, providerKeys)) {
+                if (analyzeChapter(providerKeys.first(), model, provider, sourceText, from, to, chapterIndex, candidateContext, providerKeys)) {
                     novelContext.glossary.clear()
                     novelContext.glossary.putAll(candidateContext.glossary)
                     novelContext.summaries.clear()
@@ -288,7 +288,7 @@ class AiTranslationManager(context: Context) {
                         if (original.isNotBlank() && result.isBlank()) {
                             throw IllegalStateException("AI provider returned an empty translation for a requested chunk.")
                         }
-                        if (AiTranslationIntegrity.containsObviousUntranslatedSource(result, from)) {
+                        if (AiTranslationIntegrity.containsObviousUntranslatedSource(result, from, to)) {
                             throw IllegalStateException("AI provider left a substantial source-language phrase untranslated in chunk $id. Retrying this batch.")
                         }
                     }
@@ -334,7 +334,7 @@ class AiTranslationManager(context: Context) {
                     .joinToString("")
             }
         }
-        if (completed.any { AiTranslationIntegrity.containsObviousUntranslatedSource(it, from) }) {
+        if (completed.any { AiTranslationIntegrity.containsObviousUntranslatedSource(it, from, to) }) {
             throw IllegalStateException("The assembled chapter still contains substantial untranslated source-language text. Completed chunks were retained for retry.")
         }
         writeCache(cacheFile, completed)
