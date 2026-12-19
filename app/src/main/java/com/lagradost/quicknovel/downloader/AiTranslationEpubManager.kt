@@ -58,6 +58,9 @@ object AiTranslationEpubManager {
 
         val id = book.id
         bookLocks.getOrPut(id) { Mutex() }.withLock {
+            // Coordinate with the native delete path so it cannot remove this directory
+            // while a translated chapter or replacement EPUB is being committed.
+            BookFiles.readDeleteFileLock.withLock {
             val files = BookFileHandle(
                 apiName = book.data.meta.apiName,
                 author = book.data.meta.author,
@@ -184,6 +187,7 @@ object AiTranslationEpubManager {
                     timeOfCached = now,
                     timeOfChapterDownloaded = now,
                 )
+            }
             }
         }
     }
