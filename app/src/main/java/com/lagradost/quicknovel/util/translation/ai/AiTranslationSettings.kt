@@ -67,6 +67,26 @@ object AiTranslationSettings {
         val oldKeys = getProviderKeys(context, provider)
         val oldIndex = getActiveProviderKeyIndex(context, provider)
         val oldActive = oldKeys.getOrNull(oldIndex)
+        if (provider == PROVIDER_CLOUDFLARE) {
+            // Migrate the former global Account ID to the token it belonged to before
+            // replacing the token list. If no old token exists, discard the ambiguous
+            // legacy pairing rather than silently assigning it to a newly added token.
+            val legacyAccountId = prefs.getString(CLOUDFLARE_ACCOUNT_ID, "").orEmpty().trim()
+            if (legacyAccountId.isNotBlank()) {
+                val mappings = prefs.getString(CLOUDFLARE_ACCOUNT_IDS, "").orEmpty()
+                    .lineSequence().mapNotNull { line ->
+                        val split = line.indexOf('=')
+                        if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
+                    }.toMap().toMutableMap()
+                if (!oldActive.isNullOrBlank()) {
+                    mappings.putIfAbsent(keyFingerprint(oldActive), legacyAccountId)
+                }
+                prefs.edit()
+                    .putString(CLOUDFLARE_ACCOUNT_IDS, mappings.entries.joinToString("\n") { "${it.key}=${it.value}" })
+                    .remove(CLOUDFLARE_ACCOUNT_ID)
+                    .apply()
+            }
+        }
         val preservedIndex = oldActive?.let(cleaned::indexOf)?.takeIf { it >= 0 }
         val nextIndex = preservedIndex ?: if (cleaned.isEmpty()) 0 else oldIndex.coerceIn(0, cleaned.lastIndex)
         val retained = cleaned.map(::keyFingerprint).toSet()
