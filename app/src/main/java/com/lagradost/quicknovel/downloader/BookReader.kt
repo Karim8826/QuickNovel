@@ -248,7 +248,8 @@ object BookReader {
             return
         }
 
-        val file = FileHelper.epub.openFile(activity, response.name, false)
+        val inputName = if (response.apiName == AI_IMPORT_SOURCE) "ai_${response.name}" else response.name
+        val file = FileHelper.epub.openFile(activity, inputName, false)
         val expectedFile = getKey<CachedFileOptions>(EPUB_EXPECTED_CONTENT, id.toString())
         val uri = file?.uri
         val currentLength = file?.length
