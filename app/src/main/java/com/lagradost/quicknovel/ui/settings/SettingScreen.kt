@@ -517,6 +517,22 @@ private data class AiSettingsSnapshot(
     var validationError by remember { mutableStateOf("") }
     var showGuide by remember { mutableStateOf(false) }
 
+    fun selectProvider(nextProvider: String) {
+        provider = nextProvider
+        activeKeyIndex = 0
+        autoKeyRotation = false
+        scope.launch {
+            val selection = withContext(Dispatchers.IO) {
+                AiTranslationSettings.getActiveProviderKeyIndex(context, nextProvider) to
+                    AiTranslationSettings.isAutomaticKeyRotationEnabled(context, nextProvider)
+            }
+            if (provider == nextProvider) {
+                activeKeyIndex = selection.first
+                autoKeyRotation = selection.second
+            }
+        }
+    }
+
     suspend fun reloadValues() {
         val snapshot = withContext(Dispatchers.IO) {
             val selectedProvider = AiTranslationSettings.getProvider(context)
@@ -580,18 +596,18 @@ private data class AiSettingsSnapshot(
                     Text("Select exactly one AI model for chapter translation. Built-in translation is configured separately in the reader.")
                     Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        TextButton(onClick = { provider = AiTranslationSettings.PROVIDER_GEMINI }) {
+                        TextButton(onClick = { selectProvider(AiTranslationSettings.PROVIDER_GEMINI) }) {
                             Text(if (provider == AiTranslationSettings.PROVIDER_GEMINI) "✓ Gemini" else "Gemini")
                         }
-                        TextButton(onClick = { provider = AiTranslationSettings.PROVIDER_COHERE }) {
+                        TextButton(onClick = { selectProvider(AiTranslationSettings.PROVIDER_COHERE) }) {
                             Text(if (provider == AiTranslationSettings.PROVIDER_COHERE) "✓ Cohere" else "Cohere")
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        TextButton(onClick = { provider = AiTranslationSettings.PROVIDER_GROQ }) {
+                        TextButton(onClick = { selectProvider(AiTranslationSettings.PROVIDER_GROQ) }) {
                             Text(if (provider == AiTranslationSettings.PROVIDER_GROQ) "✓ Groq" else "Groq")
                         }
-                        TextButton(onClick = { provider = AiTranslationSettings.PROVIDER_CLOUDFLARE }) {
+                        TextButton(onClick = { selectProvider(AiTranslationSettings.PROVIDER_CLOUDFLARE) }) {
                             Text(if (provider == AiTranslationSettings.PROVIDER_CLOUDFLARE) "✓ Cloudflare" else "Cloudflare")
                         }
                     }
@@ -794,7 +810,9 @@ private data class AiSettingsSnapshot(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(
+                    enabled = !loadingSettings,
+                    onClick = {
                     val keySets = listOf(
                         AiTranslationSettings.PROVIDER_GEMINI to AiTranslationSettings.normalizeKeys(geminiKeys.lines()),
                         AiTranslationSettings.PROVIDER_COHERE to AiTranslationSettings.normalizeKeys(cohereKeys.lines()),
