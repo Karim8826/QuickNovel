@@ -246,7 +246,7 @@ class AiTranslationManager(context: Context) {
                         if (original.isNotBlank() && result.isBlank()) {
                             throw IllegalStateException("AI provider returned an empty translation for a requested chunk.")
                         }
-                        if (from.equals("auto", ignoreCase = true) || from.contains("Chinese", ignoreCase = true) || from.contains("zh", ignoreCase = true)) {
+                        if (from.contains("Chinese", ignoreCase = true) || from.trim().startsWith("zh", ignoreCase = true)) {
                             if (AiTranslationIntegrity.containsObviousUntranslatedCjk(result)) {
                                 throw IllegalStateException("AI provider left a substantial Chinese phrase untranslated in chunk $id. Retrying this batch.")
                             }
