@@ -4,6 +4,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.BackoffPolicy
@@ -21,9 +23,14 @@ import com.lagradost.quicknovel.providers.AliceSWProvider
 import com.lagradost.quicknovel.util.QuickNovelDiagnostics
 import com.lagradost.quicknovel.util.translation.ai.AiTranslationManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
@@ -40,6 +47,7 @@ class AliceSWAiExportWorker(
         private const val KEY_END = "alice_sw_end_exclusive"
         private const val CHANNEL_ID = "alicesw_ai_epub"
         private const val TAG = "alicesw-ai-epub"
+        private const val MAX_COVER_BYTES = 15 * 1024 * 1024
 
         fun enqueue(context: Context, bookUrl: String, startIndex: Int, endExclusive: Int) {
             val request = OneTimeWorkRequestBuilder<AliceSWAiExportWorker>()
@@ -137,7 +145,38 @@ class AliceSWAiExportWorker(
                 )
             }
 
+            if (!AiTranslationEpubManager.hasExportCover(applicationContext, book)) {
+                book.posterUrl?.let { coverUrl ->
+                    try {
+                        val cover = fetchCover(coverUrl)
+                        if (cover != null) {
+                            try {
+                                AiTranslationEpubManager.saveExportCover(applicationContext, book, cover)
+                            } finally {
+                                cover.recycle()
+                            }
+                        } else {
+                            QuickNovelDiagnostics.event("alice_sw_ai_epub_cover_unavailable", "book=${book.title}")
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (coverError: Exception) {
+                        QuickNovelDiagnostics.failure(
+                            "QuickNovelAI",
+                            "alice_sw_ai_epub_cover_failed",
+                            "book=${book.title}",
+                            coverError
+                        )
+                        // A missing cover must not invalidate otherwise complete chapter translations.
+                    }
+                }
+            }
+
             AiTranslationEpubManager.finalizeExport(applicationContext, book, bookUrl)
+            postTerminalNotification(
+                title = "AI EPUB ready",
+                message = "${book.title} is ready for offline reading."
+            )
             QuickNovelDiagnostics.event(
                 "alice_sw_ai_epub_complete",
                 "book=${book.title} selectedChapters=${selected.count()} completed=$completed"
@@ -159,6 +198,10 @@ class AliceSWAiExportWorker(
                 "selected api key", "invalid alicesw book", "selected chapter range is empty", "denied chapter"
             ).any { message.contains(it, ignoreCase = true) }
             if (permanent || runAttemptCount >= 5) {
+                postTerminalNotification(
+                    title = "AI EPUB export failed",
+                    message = message.ifBlank { "The export could not be completed." }.take(180)
+                )
                 Result.failure(Data.Builder().putString("error", message).build())
             } else {
                 Result.retry()
@@ -183,6 +226,92 @@ class AliceSWAiExportWorker(
             }
         }
         throw last ?: IllegalStateException("AliceSW chapter fetch failed.")
+    }
+
+    /** Download and downsample the public AliceSW cover; cover failures never fail chapter export. */
+    private suspend fun fetchCover(url: String): Bitmap? = withContext(Dispatchers.IO) {
+        val parsed = URL(url)
+        require(parsed.protocol.equals("https", ignoreCase = true)) {
+            "AliceSW cover URL must use HTTPS."
+        }
+        val connection = parsed.openConnection() as? HttpURLConnection
+            ?: throw IllegalStateException("Unsupported AliceSW cover connection.")
+        try {
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 20_000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+            )
+            connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+            connection.connect()
+            require(connection.url.protocol.equals("https", ignoreCase = true)) {
+                "AliceSW cover redirected to an insecure URL."
+            }
+            if (connection.responseCode !in 200..299) return@withContext null
+            val declaredLength = connection.contentLengthLong
+            if (declaredLength > MAX_COVER_BYTES) {
+                throw IllegalStateException("AliceSW cover image is too large.")
+            }
+            val bytes = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_COVER_BYTES) {
+                        throw IllegalStateException("AliceSW cover image exceeded the size limit.")
+                    }
+                    bytes.write(buffer, 0, count)
+                }
+            }
+            val image = bytes.toByteArray()
+            if (image.isEmpty()) return@withContext null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(image, 0, image.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+            var sample = 1
+            while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 2400) {
+                sample *= 2
+            }
+            BitmapFactory.decodeByteArray(
+                image,
+                0,
+                image.size,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+            )
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun postTerminalNotification(title: String, message: String) {
+        runCatching {
+            val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_baseline_menu_book_24)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setOngoing(false)
+                .setProgress(0, 0, false)
+                .build()
+            notifications.notify(notificationId, notification)
+        }.onFailure { error ->
+            QuickNovelDiagnostics.failure(
+                "QuickNovelAI",
+                "alice_sw_ai_epub_notification_failed",
+                "title=$title",
+                error
+            )
+        }
     }
 
     private fun extractParagraphs(html: String): List<String> {
