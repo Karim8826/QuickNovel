@@ -297,7 +297,7 @@ class AiTranslationManager(context: Context) {
         // Network and quota errors must not be swallowed; only malformed context JSON is optional.
         val response = request(apiKey, model, prompt, provider)
         val root = try {
-            DataStore.mapper.readTree(response)
+            AiTranslationResponseParser.parseJsonObject(response, AiTranslationSettings.getProviderDisplayName(provider))
         } catch (error: Exception) {
             QuickNovelDiagnostics.failure(
                 "QuickNovelAI",
