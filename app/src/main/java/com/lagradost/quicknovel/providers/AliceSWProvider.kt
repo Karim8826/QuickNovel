@@ -513,34 +513,24 @@ object AliceSWProvider : MainAPI() {
             if (waitMs > 0L) delay(waitMs)
             lastExportRequestAt = System.currentTimeMillis()
         }
-        val response = try {
-            app.get("$mainUrl/api/v1/chapters/$chapterNo", headers = authHeaders()).text
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            val message = error.message.orEmpty()
-            if (message.contains("401") || message.contains("Unauthorized", true)) {
-                throw ErrorLoadingException("AliceSW requires a signed-in account to export all chapters. Sign in in QuickNovel's AliceSW settings and retry.")
-            }
-            throw ErrorLoadingException("Could not fetch AliceSW chapter $chapterNo: $message")
-        }
-        val root = parseJson<JsonNode>(response)
-        val errorCode = root.string("code", "error_code").orEmpty()
-        if (errorCode.contains("LOGIN", true) || errorCode.contains("UNAUTH", true) ||
-            errorCode.contains("GUEST", true) || errorCode == "401"
+        // Reuse the provider's full chapter-loading path so export gets the same
+        // refreshed session and rendered-reader fallback as normal reading.
+        val content = loadHtml(chapterUrl)
+        val plainText = Jsoup.parseBodyFragment(content).text()
+        val normalized = plainText.lowercase()
+        if (normalized.contains("locked or paid") ||
+            normalized.contains("requires an account") ||
+            normalized.contains("guest access is limited") ||
+            isWebsiteAccessGate(plainText)
         ) {
-            throw ErrorLoadingException("AliceSW requires a signed-in account to export all chapters. Sign in in QuickNovel's AliceSW settings and retry.")
-        }
-        val data = root.get("data")?.takeUnless { it.isNull } ?: root
-        if (data.get("can_read")?.asBoolean() == false) {
-            val paid = data.field("unlock_price", "price")?.takeIf { it.isNumber }?.asDouble()?.let { it > 0 } == true
             throw ErrorLoadingException(
-                if (paid) "Chapter $chapterNo is locked or paid. Unlock it on AliceSW before exporting."
-                else "AliceSW denied chapter $chapterNo. Sign in again and retry."
+                if (normalized.contains("locked or paid") || normalized.contains("unlock"))
+                    "Chapter $chapterNo is locked or paid. Unlock it on AliceSW before exporting."
+                else
+                    "AliceSW denied chapter $chapterNo. Sign in again and retry."
             )
         }
-        return data.string("content")
-            ?: throw ErrorLoadingException("AliceSW returned no content for chapter $chapterNo")
+        return content
     }
 
     /**
