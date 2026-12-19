@@ -106,7 +106,7 @@ object AiTranslationEpubManager {
     }
 
     private fun isValidChapterCheckpoint(content: String): Boolean {
-        val separator = content.indexOf('\\n')
+        val separator = content.indexOf('\n')
         return separator > 0 && content.substring(separator + 1).isNotBlank()
     }
 
@@ -254,9 +254,7 @@ object AiTranslationEpubManager {
                 val chapter = File(handle.directoryFile(), "ai_translated_${chapterIndex}.txt")
                 if (!chapter.isFile || chapter.length() <= 0L) return@withLock false
                 runCatching {
-                    val content = chapter.readText(Charsets.UTF_8)
-                    val separator = content.indexOf('\n')
-                    separator > 0 && content.substring(separator + 1).isNotBlank()
+                    isValidChapterCheckpoint(chapter.readText(Charsets.UTF_8))
                 }.getOrDefault(false)
             }
         }
