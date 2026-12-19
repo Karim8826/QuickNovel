@@ -371,11 +371,10 @@ class AiTranslationManager(context: Context) {
                             provider == AiTranslationSettings.PROVIDER_CLOUDFLARE -> mapOf(
                                 "model" to model,
                                 "messages" to listOf(mapOf("role" to "user", "content" to prompt)),
-                                // GLM-4.7 Flash supports JSON mode. Translation and context
-                                // analysis both require machine-readable JSON, not chain-of-thought.
-                                // Cloudflare's published JSON Mode support list does not
-                                // currently include GLM-4.7 Flash. Do not send response_format:
-                                // it may be rejected even though the generic schema exposes it.
+                                // GLM-4.7 Flash supports reasoning controls. Disable thinking
+                                // because translation needs concise output, not a reasoning trace.
+                                // JSON Mode is intentionally omitted: Cloudflare's published
+                                // supported-model list does not currently include this model.
                                 "chat_template_kwargs" to mapOf("enable_thinking" to false),
                                 "max_completion_tokens" to 8192
                             )
