@@ -61,27 +61,43 @@ internal object AiTranslationIntegrity {
      * the common CJK scripts; language-specific modes avoid treating an unrelated
      * script as a translation failure. Short names and isolated terms are tolerated.
      */
-    fun containsObviousUntranslatedSource(text: String, sourceLanguage: String): Boolean {
-        val language = sourceLanguage.trim().lowercase()
-        val checkChinese = language == "auto" || language.startsWith("zh") ||
-            language.contains("chinese")
-        val checkJapanese = language == "auto" || language.startsWith("ja") ||
-            language.contains("japanese")
-        val checkKorean = language == "auto" || language.startsWith("ko") ||
-            language.contains("korean")
-        if (!checkChinese && !checkJapanese && !checkKorean) return false
+    fun containsObviousUntranslatedSource(text: String, sourceLanguage: String): Boolean =
+        containsObviousUntranslatedSource(text, sourceLanguage, "en")
+
+    /**
+     * The Han ideographs used by Chinese and Japanese overlap. Never flag a script that
+     * is also expected in the requested target language; doing so rejects valid Japanese
+     * translations of Chinese novels (and vice versa).
+     */
+    fun containsObviousUntranslatedSource(
+        text: String,
+        sourceLanguage: String,
+        targetLanguage: String
+    ): Boolean {
+        val source = sourceLanguage.trim().lowercase()
+        val target = targetLanguage.trim().lowercase()
+        val sourceAuto = source == "auto"
+        val sourceChinese = sourceAuto || source.startsWith("zh") || source.contains("chinese")
+        val sourceJapanese = sourceAuto || source.startsWith("ja") || source.contains("japanese")
+        val sourceKorean = sourceAuto || source.startsWith("ko") || source.contains("korean")
+        val targetChinese = target.startsWith("zh") || target.contains("chinese")
+        val targetJapanese = target.startsWith("ja") || target.contains("japanese")
+        val targetKorean = target.startsWith("ko") || target.contains("korean")
+        val checkHan = (sourceChinese || sourceJapanese) && !targetChinese && !targetJapanese
+        val checkKana = sourceJapanese && !targetJapanese
+        val checkHangul = sourceKorean && !targetKorean
+        if (!checkHan && !checkKana && !checkHangul) return false
 
         var run = 0
         for (character in text) {
             val code = character.code
-            val isChinese = code in 0x3400..0x4DBF || code in 0x4E00..0x9FFF ||
+            val isHan = code in 0x3400..0x4DBF || code in 0x4E00..0x9FFF ||
                 code in 0xF900..0xFAFF
-            val isJapaneseKana = code in 0x3040..0x30FF || code in 0x31F0..0x31FF
-            val isKorean = code in 0xAC00..0xD7AF || code in 0x1100..0x11FF ||
+            val isKana = code in 0x3040..0x30FF || code in 0x31F0..0x31FF
+            val isHangul = code in 0xAC00..0xD7AF || code in 0x1100..0x11FF ||
                 code in 0x3130..0x318F
-            val isSourceScript = (checkChinese && isChinese) ||
-                (checkJapanese && (isChinese || isJapaneseKana)) ||
-                (checkKorean && isKorean)
+            val isSourceScript = (checkHan && isHan) || (checkKana && isKana) ||
+                (checkHangul && isHangul)
             if (isSourceScript) {
                 run++
                 if (run >= 5) return true
