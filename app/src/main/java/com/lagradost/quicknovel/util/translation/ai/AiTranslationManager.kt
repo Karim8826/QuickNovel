@@ -111,6 +111,31 @@ class AiTranslationManager(context: Context) {
             "provider=$provider model=$model chapterIndex=$chapterIndex hit=${cachedBeforeAnalysis != null}"
         )
         val apiKey = AiTranslationSettings.getActiveProviderKey(appContext, provider)
+        val autoRotationEnabled = AiTranslationSettings.isAutomaticKeyRotationEnabled(appContext, provider)
+        val savedProviderKeys = AiTranslationSettings.getProviderKeys(appContext, provider)
+        val activeKeyIndex = AiTranslationSettings.getActiveProviderKeyIndex(appContext, provider)
+        val orderedProviderKeys = savedProviderKeys.drop(activeKeyIndex) + savedProviderKeys.take(activeKeyIndex)
+        val terminalStatuses = setOf("Quota exhausted", "Invalid key", "Access denied")
+        val usableProviderKeys = orderedProviderKeys.filter { key ->
+            AiTranslationSettings.getProviderKeyStatus(appContext, provider, key) !in terminalStatuses &&
+                (provider != AiTranslationSettings.PROVIDER_CLOUDFLARE ||
+                    AiTranslationSettings.getCloudflareAccountId(appContext, key).isNotBlank())
+        }
+        // Respect the user's manual/automatic rotation setting. In manual mode, only the
+        // selected credential is eligible; in automatic mode, healthy same-provider keys
+        // are distributed across batches and used as local fallbacks.
+        val providerKeys = if (autoRotationEnabled) usableProviderKeys else listOfNotNull(apiKey)
+        if (providerKeys.isEmpty()) {
+            throw IllegalStateException(
+                if (orderedProviderKeys.isEmpty()) "Add an API key for this AI model in settings."
+                else "No usable API keys remain. Reset a key's status or add another key with available quota."
+            )
+        }
+        if (!autoRotationEnabled && apiKey != null &&
+            AiTranslationSettings.getProviderKeyStatus(appContext, provider, apiKey) in terminalStatuses
+        ) {
+            throw IllegalStateException("The selected API key is marked unavailable. Reset its status or select another key.")
+        }
         val analysisPending = novelContext.chapterHashes[chapterKey] != sourceHash
 
         if (analysisPending && !apiKey.isNullOrBlank()) {
@@ -120,7 +145,7 @@ class AiTranslationManager(context: Context) {
                 chapterHashes = novelContext.chapterHashes.toMutableMap()
             )
             try {
-                if (analyzeChapter(apiKey, model, provider, sourceText, from, to, chapterIndex, candidateContext)) {
+                if (analyzeChapter(apiKey, model, provider, sourceText, from, to, chapterIndex, candidateContext, providerKeys)) {
                     novelContext.glossary.clear()
                     novelContext.glossary.putAll(candidateContext.glossary)
                     novelContext.summaries.clear()
@@ -201,14 +226,6 @@ class AiTranslationManager(context: Context) {
             "provider=$provider model=$model chapterIndex=$chapterIndex chunks=${chunks.size} batches=$total pending=${batches.sumOf { batch -> batch.count { translated[it.first] == null } }}"
         )
 
-        val savedProviderKeys = AiTranslationSettings.getProviderKeys(appContext, provider)
-        val activeKeyIndex = AiTranslationSettings.getActiveProviderKeyIndex(appContext, provider)
-        val orderedProviderKeys = savedProviderKeys.drop(activeKeyIndex) + savedProviderKeys.take(activeKeyIndex)
-        val usableProviderKeys = orderedProviderKeys.filter { key ->
-            AiTranslationSettings.getProviderKeyStatus(appContext, provider, key) !in
-                setOf("Quota exhausted", "Invalid key", "Access denied")
-        }
-        val providerKeys = usableProviderKeys.ifEmpty { orderedProviderKeys }.ifEmpty { listOf(apiKey) }
         // Keep concurrency bounded and distribute requests across saved credentials.
         // Two in-flight requests per key is a conservative starting point for free tiers.
         val parallelism = minOf(MAX_PARALLEL_BATCH_REQUESTS, maxOf(2, providerKeys.size * 2))
@@ -259,7 +276,7 @@ class AiTranslationManager(context: Context) {
                 // Network/auth/quota failures are handled by request() and must not be
                 // mistaken for malformed model output or retried under this policy.
                 val batchKey = providerKeys[batchIndex % providerKeys.size]
-                val response = request(batchKey, model, prompt, provider)
+                val response = request(batchKey, model, prompt, provider, fallbackKeys = providerKeys)
                 try {
                     val candidate = parseTranslations(response, pendingBatch.map { it.first })
                     if (candidate.keys != expectedIds) {
@@ -337,7 +354,8 @@ class AiTranslationManager(context: Context) {
         from: String,
         to: String,
         chapterIndex: Int,
-        novelContext: AiNovelContext
+        novelContext: AiNovelContext,
+        fallbackKeys: List<String>
     ): Boolean {
         val boundedText = if (sourceText.length <= MAX_ANALYSIS_CHARS) sourceText else
             sourceText.take(MAX_ANALYSIS_CHARS / 2) +
@@ -356,7 +374,7 @@ class AiTranslationManager(context: Context) {
             $boundedText
         """.trimIndent()
         // Network and quota errors must not be swallowed; only malformed context JSON is optional.
-        val response = request(apiKey, model, prompt, provider)
+        val response = request(apiKey, model, prompt, provider, fallbackKeys = fallbackKeys)
         val root = try {
             AiTranslationResponseParser.parseJsonObject(response, AiTranslationSettings.getProviderDisplayName(provider))
         } catch (error: Exception) {
@@ -394,7 +412,8 @@ class AiTranslationManager(context: Context) {
         model: String,
         prompt: String,
         provider: String,
-        attemptedKeys: Set<String> = emptySet()
+        attemptedKeys: Set<String> = emptySet(),
+        fallbackKeys: List<String> = listOf(apiKey)
     ): String {
         // The caller assigns each concurrent batch a specific key. Do not replace it with
         // the globally selected key here: doing so would send every parallel request through
@@ -519,8 +538,8 @@ class AiTranslationManager(context: Context) {
                 }
                 // Try each saved key for this same model at most once; never use paid fallback.
                 val tried = attemptedKeys + selectedKey
-                val nextKey = AiTranslationSettings.nextProviderKey(appContext, provider, tried)
-                if (nextKey != null) return request(nextKey, model, prompt, provider, tried)
+                val nextKey = fallbackKeys.firstOrNull { it !in tried }
+                if (nextKey != null) return request(nextKey, model, prompt, provider, tried, fallbackKeys)
                 throw quota
             } catch (authentication: AiAuthenticationException) {
                 QuickNovelDiagnostics.failure(
@@ -536,8 +555,8 @@ class AiTranslationManager(context: Context) {
                     throw authentication
                 }
                 val tried = attemptedKeys + selectedKey
-                val nextKey = AiTranslationSettings.nextProviderKey(appContext, provider, tried)
-                if (nextKey != null) return request(nextKey, model, prompt, provider, tried)
+                val nextKey = fallbackKeys.firstOrNull { it !in tried }
+                if (nextKey != null) return request(nextKey, model, prompt, provider, tried, fallbackKeys)
                 throw authentication
             } catch (error: Exception) {
                 lastError = error
