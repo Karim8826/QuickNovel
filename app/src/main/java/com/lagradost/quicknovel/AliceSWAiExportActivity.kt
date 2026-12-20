@@ -2,7 +2,6 @@ package com.lagradost.quicknovel
 
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -212,7 +211,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
     }
 
     private fun parseRange(value: String): Pair<Int, Int>? {
-        val match = Regex("^(\\\\d+)\\\\s*[-–]\\\\s*(\\\\d+)$").matchEntire(value.trim())
+        val match = Regex("^(\\d+)\\s*[-–]\\s*(\\d+)$").matchEntire(value.trim())
             ?: return null
         val first = match.groupValues[1].toIntOrNull() ?: return null
         val last = match.groupValues[2].toIntOrNull() ?: return null
