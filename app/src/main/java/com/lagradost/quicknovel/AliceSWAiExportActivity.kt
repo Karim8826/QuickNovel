@@ -59,6 +59,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
     private var queued by mutableStateOf(false)
     private var progressPercent by mutableIntStateOf(0)
     private var currentChapter by mutableIntStateOf(0)
+    private var completedChapters by mutableIntStateOf(0)
     private var totalChapters by mutableIntStateOf(0)
     private var progressStatus by mutableStateOf("Waiting for the export to start…")
     private var finished by mutableStateOf(false)
@@ -72,6 +73,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
         activeWorkName = savedInstanceState?.getString("export_work_name")
         progressPercent = savedInstanceState?.getInt("export_progress") ?: 0
         currentChapter = savedInstanceState?.getInt("export_current_chapter") ?: 0
+        completedChapters = savedInstanceState?.getInt("export_completed_chapters") ?: 0
         totalChapters = savedInstanceState?.getInt("export_total_chapters") ?: 0
         progressStatus = savedInstanceState?.getString("export_status")
             ?: "Waiting for the export to start…"
@@ -148,7 +150,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                                     }
                                     Text(
                                         if (totalChapters > 0) {
-                                            "${currentChapter.coerceAtLeast(0)} of $totalChapters chapters"
+                                            "$completedChapters of $totalChapters selected chapters completed"
                                         } else "Preparing chapter list",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -293,7 +295,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                                                 placeholder = { Text("1-50") },
                                                 supportingText = { Text("Inclusive range, for example 1-50") },
                                                 singleLine = true,
-                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
                                             )
                                         }
                                     }
@@ -373,6 +375,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
             val data = info.progress
             currentChapter = data.getInt("current_chapter", data.getInt("chapter", 0))
             val completed = data.getInt("completed", 0)
+            completedChapters = completed.coerceAtLeast(0)
             totalChapters = data.getInt("total", 0)
             if (totalChapters > 0) {
                 val part = data.getInt("translation_part", 0)
@@ -407,6 +410,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
         outState.putString("export_work_name", activeWorkName)
         outState.putInt("export_progress", progressPercent)
         outState.putInt("export_current_chapter", currentChapter)
+        outState.putInt("export_completed_chapters", completedChapters)
         outState.putInt("export_total_chapters", totalChapters)
         outState.putString("export_status", progressStatus)
         outState.putBoolean("export_finished", finished)
