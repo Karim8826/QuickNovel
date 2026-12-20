@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,8 +94,8 @@ class AliceSWAiExportActivity : AppCompatActivity() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 CloudStreamThemeAppSettings {
-                    var selection by remember { mutableStateOf(ExportRange.FirstTen) }
-                    var customRange by remember { mutableStateOf("1-50") }
+                    var selection by rememberSaveable { mutableStateOf(ExportRange.FirstTen) }
+                    var customRange by rememberSaveable { mutableStateOf("1-50") }
 
                     Surface(
                         modifier = Modifier.fillMaxSize().imePadding(),
