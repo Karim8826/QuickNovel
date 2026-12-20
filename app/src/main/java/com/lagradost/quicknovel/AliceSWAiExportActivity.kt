@@ -318,7 +318,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
     }
 
     private fun parseRange(value: String): Pair<Int, Int>? {
-        val match = Regex("^(\\\\d+)\\\\s*[-–]\\\\s*(\\\\d+)$").matchEntire(value.trim())
+        val match = Regex("^(\\d+)\\s*[-–]\\s*(\\d+)$").matchEntire(value.trim())
             ?: return null
         val first = match.groupValues[1].toIntOrNull() ?: return null
         val last = match.groupValues[2].toIntOrNull() ?: return null
@@ -339,9 +339,10 @@ class AliceSWAiExportActivity : AppCompatActivity() {
             val info = infos?.firstOrNull() ?: return@Observer
             val data = info.progress
             currentChapter = data.getInt("current_chapter", data.getInt("chapter", 0))
+            val completed = data.getInt("completed", 0)
             totalChapters = data.getInt("total", 0)
-            if (totalChapters > 0 && currentChapter > 0) {
-                progressPercent = ((currentChapter * 100f) / totalChapters).toInt().coerceIn(0, 100)
+            if (totalChapters > 0) {
+                progressPercent = ((completed * 100f) / totalChapters).toInt().coerceIn(0, 100)
             }
             progressStatus = when (info.state) {
                 WorkInfo.State.ENQUEUED -> "Waiting for a network connection or available worker…"
