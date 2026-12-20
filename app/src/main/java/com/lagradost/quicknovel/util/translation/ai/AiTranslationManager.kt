@@ -337,7 +337,7 @@ class AiTranslationManager(context: Context) {
                 appendLine("Use this glossary consistently:")
                 appendLine(glossaryText)
             }
-            appendLine("Return ONLY valid JSON: {\\"translations\\":[{\\"id\\":0,\\"text\\":\\"...\\"}]}.")
+            appendLine("Return ONLY valid JSON: {\"translations\":[{\"id\":0,\"text\":\"...\"}]}.")
             appendLine("Return every supplied id exactly once. Do not merge, omit, reorder or add paragraphs.")
             appendLine("Paragraphs JSON:")
             append(payload)
