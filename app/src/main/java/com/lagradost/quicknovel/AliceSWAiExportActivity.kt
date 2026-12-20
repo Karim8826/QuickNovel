@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +28,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,14 +39,27 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.Observer
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
 
-/** Selects the chapter range for a persistent AliceSW AI EPUB export. */
+/** Selects the chapter range and displays progress for a persistent AliceSW AI EPUB export. */
 class AliceSWAiExportActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_BOOK_URL = "alicesw_ai_export_book_url"
         const val EXTRA_BOOK_TITLE = "alicesw_ai_export_book_title"
     }
+
+    private var queued by mutableStateOf(false)
+    private var progressPercent by mutableIntStateOf(0)
+    private var currentChapter by mutableIntStateOf(0)
+    private var totalChapters by mutableIntStateOf(0)
+    private var progressStatus by mutableStateOf("Waiting for the export to start…")
+    private var finished by mutableStateOf(false)
+    private var failed by mutableStateOf(false)
+    private var workObserver: Observer<List<WorkInfo>>? = null
+    private var activeWorkName: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,139 +84,231 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 22.dp, vertical = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
-                        ) {
-                            Text(
-                                text = "AI EPUB export",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = title.ifBlank { "Translate and save this AliceSW novel as an EPUB." },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
-                            )
-
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                                )
+                        if (queued) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                                verticalArrangement = Arrangement.spacedBy(20.dp)
                             ) {
+                                Text(
+                                    "AI EPUB export",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    title.ifBlank { "AliceSW novel" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
+                                Spacer(Modifier.height(18.dp))
                                 Column(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Text(
-                                        "Chapter range",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
+                                        if (finished) "100%" else "$progressPercent%",
+                                        style = MaterialTheme.typography.displaySmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { if (finished) 1f else progressPercent / 100f },
+                                        modifier = Modifier.fillMaxWidth().height(8.dp)
                                     )
                                     Text(
-                                        "Choose how much of the novel to translate.",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        if (totalChapters > 0) {
+                                            "${currentChapter.coerceAtLeast(0)} of $totalChapters chapters"
+                                        } else "Preparing chapter list",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Spacer(Modifier.height(8.dp))
-                                    ExportRange.entries.forEach { option ->
-                                        val selected = selection == option
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .background(
-                                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                                    else MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
-                                                    shape = RoundedCornerShape(14.dp)
-                                                )
-                                                .clickable { selection = option }
-                                                .padding(horizontal = 10.dp, vertical = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            RadioButton(
-                                                selected = selected,
-                                                onClick = { selection = option }
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    option.title,
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    fontWeight = FontWeight.Medium
-                                                )
-                                                Text(
-                                                    option.description,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (selection == ExportRange.Custom) {
-                                        OutlinedTextField(
-                                            value = customRange,
-                                            onValueChange = { customRange = it },
-                                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                                            label = { Text("Chapter range") },
-                                            placeholder = { Text("1-50") },
-                                            supportingText = { Text("Inclusive range, for example 1-50") },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                }
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            when {
+                                                finished -> "EPUB ready"
+                                                failed -> "Export failed"
+                                                else -> "Translating your novel"
+                                            },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            progressStatus,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                                    )
+                                ) {
+                                    Text(
+                                        if (finished) {
+                                            "Your translated EPUB has been saved in the QuickNovel library."
+                                        } else {
+                                            "You can leave this screen. Translation continues in the background and its notification shows the current status."
+                                        },
+                                        modifier = Modifier.padding(16.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(Modifier.weight(1f))
+                                if (!finished && !failed) {
+                                    OutlinedButton(
+                                        onClick = { cancelExport() },
+                                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                                        shape = RoundedCornerShape(16.dp)
+                                    ) { Text("Cancel export") }
+                                }
+                                Button(
+                                    onClick = { finish() },
+                                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                                    shape = RoundedCornerShape(16.dp)
+                                ) { Text(if (finished || failed) "Close" else "Continue in background") }
                             }
-
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                                )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 22.dp, vertical = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
                                 Text(
-                                    "Translated chapters are saved into an EPUB in your library. You can leave QuickNovel while the export continues in the background.",
-                                    modifier = Modifier.padding(16.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    "AI EPUB export",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground
                                 )
-                            }
+                                Text(
+                                    title.ifBlank { "Translate and save this AliceSW novel as an EPUB." },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
 
-                            Spacer(Modifier.weight(1f))
-                            Button(
-                                onClick = {
-                                    val range = when (selection) {
-                                        ExportRange.FirstTen -> 0 to 10
-                                        ExportRange.All -> 0 to -1
-                                        ExportRange.Custom -> parseRange(customRange)
-                                            ?: run {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(20.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            "Chapter range",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            "Choose how much of the novel to translate.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        ExportRange.values().forEach { option ->
+                                            val selected = selection == option
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(
+                                                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
+                                                        shape = RoundedCornerShape(14.dp)
+                                                    )
+                                                    .clickable { selection = option }
+                                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                RadioButton(
+                                                    selected = selected,
+                                                    onClick = { selection = option }
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(option.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                                    Text(
+                                                        option.description,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (selection == ExportRange.Custom) {
+                                            OutlinedTextField(
+                                                value = customRange,
+                                                onValueChange = { customRange = it },
+                                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                                label = { Text("Chapter range") },
+                                                placeholder = { Text("1-50") },
+                                                supportingText = { Text("Inclusive range, for example 1-50") },
+                                                singleLine = true,
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                                    )
+                                ) {
+                                    Text(
+                                        "Translated chapters are saved into an EPUB in your library. The export can continue in the background.",
+                                        modifier = Modifier.padding(16.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Spacer(Modifier.weight(1f))
+                                Button(
+                                    onClick = {
+                                        val range = when (selection) {
+                                            ExportRange.FirstTen -> 0 to 10
+                                            ExportRange.All -> 0 to -1
+                                            ExportRange.Custom -> parseRange(customRange) ?: run {
                                                 Toast.makeText(this@AliceSWAiExportActivity, "Enter a valid range such as 1-50.", Toast.LENGTH_LONG).show()
                                                 return@Button
                                             }
-                                    }
-                                    enqueue(bookUrl, range.first, range.second)
-                                },
-                                modifier = Modifier.fillMaxWidth().height(56.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary
-                                )
-                            ) {
-                                Text("Start translation", fontWeight = FontWeight.SemiBold)
-                            }
-                            OutlinedButton(
-                                onClick = { finish() },
-                                modifier = Modifier.fillMaxWidth().height(52.dp),
-                                shape = RoundedCornerShape(16.dp)
-                            ) {
-                                Text("Cancel")
+                                        }
+                                        enqueue(bookUrl, range.first, range.second)
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                                ) {
+                                    Text("Start translation", fontWeight = FontWeight.SemiBold)
+                                }
+                                OutlinedButton(
+                                    onClick = { finish() },
+                                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                                    shape = RoundedCornerShape(16.dp)
+                                ) { Text("Cancel") }
                             }
                         }
                     }
@@ -211,7 +318,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
     }
 
     private fun parseRange(value: String): Pair<Int, Int>? {
-        val match = Regex("^(\\d+)\\s*[-–]\\s*(\\d+)$").matchEntire(value.trim())
+        val match = Regex("^(\\\\d+)\\\\s*[-–]\\\\s*(\\\\d+)$").matchEntire(value.trim())
             ?: return null
         val first = match.groupValues[1].toIntOrNull() ?: return null
         val last = match.groupValues[2].toIntOrNull() ?: return null
@@ -220,9 +327,55 @@ class AliceSWAiExportActivity : AppCompatActivity() {
     }
 
     private fun enqueue(bookUrl: String, startIndex: Int, endExclusive: Int) {
+        activeWorkName = AliceSWAiExportWorker.uniqueWorkName(bookUrl)
         AliceSWAiExportWorker.enqueue(applicationContext, bookUrl, startIndex, endExclusive)
-        Toast.makeText(this, "AI EPUB translation queued. It will continue in the background.", Toast.LENGTH_LONG).show()
-        finish()
+        queued = true
+        progressStatus = "Queued. Waiting for the export to start…"
+        observeExportWork(activeWorkName!!)
+    }
+
+    private fun observeExportWork(uniqueName: String) {
+        val observer = Observer<List<WorkInfo>> { infos ->
+            val info = infos?.firstOrNull() ?: return@Observer
+            val data = info.progress
+            currentChapter = data.getInt("current_chapter", data.getInt("chapter", 0))
+            totalChapters = data.getInt("total", 0)
+            if (totalChapters > 0 && currentChapter > 0) {
+                progressPercent = ((currentChapter * 100f) / totalChapters).toInt().coerceIn(0, 100)
+            }
+            progressStatus = when (info.state) {
+                WorkInfo.State.ENQUEUED -> "Waiting for a network connection or available worker…"
+                WorkInfo.State.RUNNING -> if (currentChapter > 0) "Translating chapter $currentChapter…" else "Preparing translation…"
+                WorkInfo.State.SUCCEEDED -> "The translated EPUB is ready."
+                WorkInfo.State.FAILED -> info.outputData.getString("error")
+                    ?: "The export failed. Check the notification for details."
+                WorkInfo.State.CANCELLED -> "The export was cancelled."
+                WorkInfo.State.BLOCKED -> "Waiting for another export to finish…"
+            }
+            finished = info.state == WorkInfo.State.SUCCEEDED
+            failed = info.state == WorkInfo.State.FAILED || info.state == WorkInfo.State.CANCELLED
+            if (finished) progressPercent = 100
+        }
+        workObserver = observer
+        WorkManager.getInstance(applicationContext)
+            .getWorkInfosForUniqueWorkLiveData(uniqueName)
+            .observe(this, observer)
+    }
+
+    private fun cancelExport() {
+        activeWorkName?.let { WorkManager.getInstance(applicationContext).cancelUniqueWork(it) }
+        progressStatus = "Cancelling export…"
+    }
+
+    override fun onDestroy() {
+        workObserver?.let { observer ->
+            activeWorkName?.let { name ->
+                WorkManager.getInstance(applicationContext)
+                    .getWorkInfosForUniqueWorkLiveData(name)
+                    .removeObserver(observer)
+            }
+        }
+        super.onDestroy()
     }
 
     private enum class ExportRange(
