@@ -49,6 +49,9 @@ class AliceSWAiExportWorker(
         private const val TAG = "alicesw-ai-epub"
         private const val MAX_COVER_BYTES = 15 * 1024 * 1024
 
+        fun uniqueWorkName(bookUrl: String): String =
+            "alicesw-ai-epub-${bookUrl.hashCode().toUInt().toString(16)}"
+
         fun enqueue(context: Context, bookUrl: String, startIndex: Int, endExclusive: Int) {
             val request = OneTimeWorkRequestBuilder<AliceSWAiExportWorker>()
                 .setInputData(
@@ -64,9 +67,8 @@ class AliceSWAiExportWorker(
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .addTag(TAG)
                 .build()
-            val uniqueName = "alicesw-ai-epub-${bookUrl.hashCode().toUInt().toString(16)}"
             WorkManager.getInstance(context.applicationContext)
-                .enqueueUniqueWork(uniqueName, ExistingWorkPolicy.KEEP, request)
+                .enqueueUniqueWork(uniqueWorkName(bookUrl), ExistingWorkPolicy.KEEP, request)
         }
     }
 
