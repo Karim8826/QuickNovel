@@ -342,7 +342,11 @@ class AliceSWAiExportActivity : AppCompatActivity() {
             val completed = data.getInt("completed", 0)
             totalChapters = data.getInt("total", 0)
             if (totalChapters > 0) {
-                progressPercent = ((completed * 100f) / totalChapters).toInt().coerceIn(0, 100)
+                val part = data.getInt("translation_part", 0)
+                val parts = data.getInt("translation_parts", 0)
+                val inProgressChapter = if (parts > 0) part.toFloat() / parts else 0f
+                progressPercent = (((completed + inProgressChapter) * 100f) / totalChapters)
+                    .toInt().coerceIn(0, 100)
             }
             progressStatus = when (info.state) {
                 WorkInfo.State.ENQUEUED -> "Waiting for a network connection or available worker…"
