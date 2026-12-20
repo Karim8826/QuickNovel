@@ -52,6 +52,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -694,61 +697,20 @@ object ResultScreen {
                             modifier = Modifier
                                 .padding(MaterialTheme.padding.extraSmall)
                                 .fillMaxWidth()
-                                .height(75.dp)
+                                .height(68.dp)
                                 .clip(RoundedCornerShape(MaterialTheme.padding.medium))
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             TextIcon(
                                 stringResource(if (state.bookmark == ReadType.NONE) R.string.bookmark else state.bookmark.stringRes),
                                 icon = if (state.bookmark == ReadType.NONE) R.drawable.ic_baseline_add_24 else R.drawable.ic_baseline_bookmark_24,
-                            ) {
-                                onAction(ResultPageAction.OpenBookmark)
-                            }
+                            ) { onAction(ResultPageAction.OpenBookmark) }
                             TextIcon(
                                 stringResource(R.string.download_open_action),
                                 R.drawable.ic_baseline_public_24,
                             ) {
                                 openInBrowser(if (response.apiName == "AliceSW") AliceSWProvider.publicBookUrl(response.url) ?: response.url else response.url)
-                            }
-                            if (response.apiName == "AliceSW") {
-                                TextIcon(
-                                    "Export EPUB",
-                                    R.drawable.ic_baseline_public_24,
-                                ) {
-                                    activity?.let { host ->
-                                        host.startActivity(
-                                            Intent(host, com.lagradost.quicknovel.AliceSWExportActivity::class.java)
-                                                .putExtra(
-                                                    com.lagradost.quicknovel.AliceSWExportActivity.EXTRA_BOOK_URL,
-                                                    response.url
-                                                )
-                                                .putExtra(
-                                                    com.lagradost.quicknovel.AliceSWExportActivity.EXTRA_BOOK_TITLE,
-                                                    response.name
-                                                )
-                                        )
-                                    }
-                                }
-                            }
-                            if (response.apiName == "AliceSW") {
-                                TextIcon(
-                                    "AI EPUB",
-                                    R.drawable.translate_24px,
-                                ) {
-                                    activity?.let { host ->
-                                        host.startActivity(
-                                            Intent(host, com.lagradost.quicknovel.AliceSWAiExportActivity::class.java)
-                                                .putExtra(
-                                                    com.lagradost.quicknovel.AliceSWAiExportActivity.EXTRA_BOOK_URL,
-                                                    response.url
-                                                )
-                                                .putExtra(
-                                                    com.lagradost.quicknovel.AliceSWAiExportActivity.EXTRA_BOOK_TITLE,
-                                                    response.name
-                                                )
-                                        )
-                                    }
-                                }
                             }
                             TextIcon(
                                 stringResource(R.string.result_share),
@@ -760,6 +722,64 @@ object ResultScreen {
                                     i.putExtra(Intent.EXTRA_SUBJECT, response.name)
                                     i.putExtra(Intent.EXTRA_TEXT, response.url)
                                     activity?.startActivity(Intent.createChooser(i, response.name))
+                                }
+                            }
+                        }
+                        if (response.apiName == "AliceSW") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = MaterialTheme.padding.extraSmall, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        activity?.let { host ->
+                                            host.startActivity(
+                                                Intent(host, com.lagradost.quicknovel.AliceSWExportActivity::class.java)
+                                                    .putExtra(com.lagradost.quicknovel.AliceSWExportActivity.EXTRA_BOOK_URL, response.url)
+                                                    .putExtra(com.lagradost.quicknovel.AliceSWExportActivity.EXTRA_BOOK_TITLE, response.name)
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).height(54.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.onBackground
+                                    )
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_baseline_public_24),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(9.dp))
+                                    Text("Export EPUB", maxLines = 1)
+                                }
+                                Button(
+                                    onClick = {
+                                        activity?.let { host ->
+                                            host.startActivity(
+                                                Intent(host, com.lagradost.quicknovel.AliceSWAiExportActivity::class.java)
+                                                    .putExtra(com.lagradost.quicknovel.AliceSWAiExportActivity.EXTRA_BOOK_URL, response.url)
+                                                    .putExtra(com.lagradost.quicknovel.AliceSWAiExportActivity.EXTRA_BOOK_TITLE, response.name)
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).height(54.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.translate_24px),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(9.dp))
+                                    Text("AI Translate & Export", maxLines = 1)
                                 }
                             }
                         }
