@@ -49,8 +49,8 @@ class AliceSWAiExportWorker(
         private const val TAG = "alicesw-ai-epub"
         private const val MAX_COVER_BYTES = 15 * 1024 * 1024
 
-        fun uniqueWorkName(bookUrl: String): String =
-            "alicesw-ai-epub-${bookUrl.hashCode().toUInt().toString(16)}"
+        fun uniqueWorkName(bookUrl: String, startIndex: Int, endExclusive: Int): String =
+            "alicesw-ai-epub-${bookUrl.hashCode().toUInt().toString(16)}-$startIndex-$endExclusive"
 
         fun enqueue(context: Context, bookUrl: String, startIndex: Int, endExclusive: Int) {
             val request = OneTimeWorkRequestBuilder<AliceSWAiExportWorker>()
@@ -68,7 +68,11 @@ class AliceSWAiExportWorker(
                 .addTag(TAG)
                 .build()
             WorkManager.getInstance(context.applicationContext)
-                .enqueueUniqueWork(uniqueWorkName(bookUrl), ExistingWorkPolicy.KEEP, request)
+                .enqueueUniqueWork(
+                    uniqueWorkName(bookUrl, startIndex, endExclusive),
+                    ExistingWorkPolicy.KEEP,
+                    request
+                )
         }
     }
 
@@ -95,6 +99,16 @@ class AliceSWAiExportWorker(
             updateForeground(book.title, "Preparing ${selected.count()} chapters", 0, selected.count())
 
             var completed = 0
+            setProgress(
+                Data.Builder()
+                    .putInt("completed", 0)
+                    .putInt("total", selected.count())
+                    .putInt("current_chapter", selected.first + 1)
+                    .putInt("translation_part", 0)
+                    .putInt("translation_parts", 0)
+                    .putString("stage", "translating")
+                    .build()
+            )
             for (index in selected) {
                 coroutineContext.ensureActive()
                 val chapter = book.chapters[index]
@@ -109,11 +123,16 @@ class AliceSWAiExportWorker(
                         novelId = "alicesw-$bookId",
                         chapterIndex = index,
                         progress = { part, total ->
+                            // WorkManager replaces progress Data on every update; always publish
+                            // the complete aggregate state so the UI never loses chapter totals.
                             setProgress(
                                 Data.Builder()
-                                    .putInt("chapter", index + 1)
-                                    .putInt("translation_part", part)
-                                    .putInt("translation_parts", total)
+                                    .putInt("completed", completed)
+                                    .putInt("total", selected.count())
+                                    .putInt("current_chapter", index + 1)
+                                    .putInt("translation_part", part.coerceAtLeast(0))
+                                    .putInt("translation_parts", total.coerceAtLeast(0))
+                                    .putString("stage", "translating")
                                     .build()
                             )
                         }
@@ -144,6 +163,9 @@ class AliceSWAiExportWorker(
                         .putInt("completed", completed)
                         .putInt("total", selected.count())
                         .putInt("current_chapter", index + 1)
+                        .putInt("translation_part", 0)
+                        .putInt("translation_parts", 0)
+                        .putString("stage", "saving")
                         .build()
                 )
             }
