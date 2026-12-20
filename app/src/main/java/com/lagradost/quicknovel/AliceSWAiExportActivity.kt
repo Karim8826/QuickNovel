@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -37,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Observer
@@ -63,6 +68,15 @@ class AliceSWAiExportActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        queued = savedInstanceState?.getBoolean("export_queued") ?: false
+        activeWorkName = savedInstanceState?.getString("export_work_name")
+        progressPercent = savedInstanceState?.getInt("export_progress") ?: 0
+        currentChapter = savedInstanceState?.getInt("export_current_chapter") ?: 0
+        totalChapters = savedInstanceState?.getInt("export_total_chapters") ?: 0
+        progressStatus = savedInstanceState?.getString("export_status")
+            ?: "Waiting for the export to start…"
+        finished = savedInstanceState?.getBoolean("export_finished") ?: false
+        failed = savedInstanceState?.getBoolean("export_failed") ?: false
         val bookUrl = intent.getStringExtra(EXTRA_BOOK_URL)?.takeIf {
             it.startsWith("https://alicesw5.homes/api/v1/books/")
         }
@@ -81,13 +95,14 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                     var customRange by remember { mutableStateOf("1-50") }
 
                     Surface(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().imePadding(),
                         color = MaterialTheme.colorScheme.background
                     ) {
                         if (queued) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
                                     .padding(horizontal = 24.dp, vertical = 28.dp),
                                 verticalArrangement = Arrangement.spacedBy(20.dp)
                             ) {
@@ -113,10 +128,24 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                                         style = MaterialTheme.typography.displaySmall,
                                         fontWeight = FontWeight.Bold
                                     )
-                                    LinearProgressIndicator(
-                                        progress = { if (finished) 1f else progressPercent / 100f },
-                                        modifier = Modifier.fillMaxWidth().height(8.dp)
-                                    )
+                                    if (totalChapters > 0 || finished) {
+                                        LinearProgressIndicator(
+                                            progress = { if (finished) 1f else progressPercent / 100f },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(8.dp)
+                                                .semantics {
+                                                    progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(
+                                                        if (finished) 1f else progressPercent / 100f,
+                                                        0f..1f
+                                                    )
+                                                }
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth().height(8.dp)
+                                        )
+                                    }
                                     Text(
                                         if (totalChapters > 0) {
                                             "${currentChapter.coerceAtLeast(0)} of $totalChapters chapters"
@@ -169,7 +198,6 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Spacer(Modifier.weight(1f))
                                 if (!finished && !failed) {
                                     OutlinedButton(
                                         onClick = { cancelExport() },
@@ -187,6 +215,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
                                     .padding(horizontal = 22.dp, vertical = 24.dp),
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
@@ -285,7 +314,6 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                                     )
                                 }
 
-                                Spacer(Modifier.weight(1f))
                                 Button(
                                     onClick = {
                                         val range = when (selection) {
@@ -315,6 +343,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                 }
             }
         })
+        activeWorkName?.let { observeExportWork(it) }
     }
 
     private fun parseRange(value: String): Pair<Int, Int>? {
@@ -327,7 +356,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
     }
 
     private fun enqueue(bookUrl: String, startIndex: Int, endExclusive: Int) {
-        activeWorkName = AliceSWAiExportWorker.uniqueWorkName(bookUrl)
+        activeWorkName = AliceSWAiExportWorker.uniqueWorkName(bookUrl, startIndex, endExclusive)
         AliceSWAiExportWorker.enqueue(applicationContext, bookUrl, startIndex, endExclusive)
         queued = true
         progressStatus = "Queued. Waiting for the export to start…"
@@ -336,7 +365,11 @@ class AliceSWAiExportActivity : AppCompatActivity() {
 
     private fun observeExportWork(uniqueName: String) {
         val observer = Observer<List<WorkInfo>> { infos ->
-            val info = infos?.firstOrNull() ?: return@Observer
+            val info = infos?.firstOrNull {
+                it.state == WorkInfo.State.RUNNING ||
+                    it.state == WorkInfo.State.ENQUEUED ||
+                    it.state == WorkInfo.State.BLOCKED
+            } ?: infos?.firstOrNull() ?: return@Observer
             val data = info.progress
             currentChapter = data.getInt("current_chapter", data.getInt("chapter", 0))
             val completed = data.getInt("completed", 0)
@@ -344,9 +377,11 @@ class AliceSWAiExportActivity : AppCompatActivity() {
             if (totalChapters > 0) {
                 val part = data.getInt("translation_part", 0)
                 val parts = data.getInt("translation_parts", 0)
-                val inProgressChapter = if (parts > 0) part.toFloat() / parts else 0f
+                val inProgressChapter = if (parts > 0) {
+                    (part.toFloat() / parts).coerceIn(0f, 1f)
+                } else 0f
                 progressPercent = (((completed + inProgressChapter) * 100f) / totalChapters)
-                    .toInt().coerceIn(0, 100)
+                    .toInt().coerceIn(0, 99)
             }
             progressStatus = when (info.state) {
                 WorkInfo.State.ENQUEUED -> "Waiting for a network connection or available worker…"
@@ -365,6 +400,18 @@ class AliceSWAiExportActivity : AppCompatActivity() {
         WorkManager.getInstance(applicationContext)
             .getWorkInfosForUniqueWorkLiveData(uniqueName)
             .observe(this, observer)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("export_queued", queued)
+        outState.putString("export_work_name", activeWorkName)
+        outState.putInt("export_progress", progressPercent)
+        outState.putInt("export_current_chapter", currentChapter)
+        outState.putInt("export_total_chapters", totalChapters)
+        outState.putString("export_status", progressStatus)
+        outState.putBoolean("export_finished", finished)
+        outState.putBoolean("export_failed", failed)
+        super.onSaveInstanceState(outState)
     }
 
     private fun cancelExport() {
