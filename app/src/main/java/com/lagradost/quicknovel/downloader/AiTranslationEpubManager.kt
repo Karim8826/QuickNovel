@@ -309,7 +309,7 @@ object AiTranslationEpubManager {
                     posterUrl = posterUrl,
                     synopsis = description,
                     id = handle.id,
-                    visualTotalChapters = savedChapters.size,
+                    visualTotalChapters = (savedChapters.maxOfOrNull { it.index } ?: -1) + 1,
                     timeOfCached = now,
                     timeOfChapterDownloaded = now,
                     lastChaptersRead = 0,
@@ -342,7 +342,8 @@ object AiTranslationEpubManager {
                     output.flush()
                 }
 
-                val downloaded = BitSet().apply { set(0, savedChapters.size) }
+                // Preserve source positions for custom exports such as chapters 51-100.
+                val downloaded = BitSet().apply { savedChapters.forEach { set(it.index) } }
                 setKey(DOWNLOAD_TOTAL, handle.id.toString(), savedChapters.size)
                 setKey(DOWNLOAD_OFFSET, handle.id.toString(), 0)
                 BookFiles.updatePersistentData(response, handle.id, now, now)
