@@ -114,7 +114,7 @@ class AliceSWAiExportWorker(
                 val chapter = book.chapters[index]
                 if (!AiTranslationEpubManager.hasTranslatedChapter(applicationContext, book, index)) {
                     val html = fetchChapterWithRetry(chapter.url)
-                    val paragraphs = extractParagraphs(html)
+                    val paragraphs = AliceSWProvider.extractExportChapterParagraphs(html)
                     if (paragraphs.isEmpty()) throw IllegalStateException("Chapter ${index + 1} contained no readable paragraphs.")
                     val translated = translator.translate(
                         paragraphs = paragraphs,
@@ -197,6 +197,7 @@ class AliceSWAiExportWorker(
                 }
             }
 
+            setProgress(Data.Builder().putInt("completed", completed).putInt("total", selected.count()).putInt("current_chapter", 0).putString("stage", "building_epub").build())
             AiTranslationEpubManager.finalizeExport(applicationContext, book, bookUrl)
             postTerminalNotification(
                 title = "AI EPUB ready",
@@ -209,7 +210,7 @@ class AliceSWAiExportWorker(
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             QuickNovelDiagnostics.failure(
                 tag = "QuickNovelAI",
                 operation = "alice_sw_ai_epub_failed",
@@ -241,7 +242,7 @@ class AliceSWAiExportWorker(
                 return AliceSWProvider.loadExportChapter(url)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 last = error
                 val message = error.message.orEmpty()
                 if (listOf("sign in", "signed-in", "locked or paid", "unlock").any {
@@ -337,20 +338,6 @@ class AliceSWAiExportWorker(
                 error
             )
         }
-    }
-
-    private fun extractParagraphs(html: String): List<String> {
-        val document = Jsoup.parseBodyFragment(html)
-        document.select("script,style,iframe,form,button,input,textarea,select,noscript,svg,canvas,video,audio").remove()
-        val paragraphs = document.select("p").map { it.text().trim() }.filter { it.isNotBlank() }
-        if (paragraphs.isNotEmpty()) return paragraphs
-        val blocks = document.body().children().map { it.text().trim() }.filter { it.isNotBlank() }
-        if (blocks.isNotEmpty()) return blocks
-        return document.body().wholeText()
-            .split(Regex("\\n+"))
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .ifEmpty { listOf(document.body().text().trim()).filter { it.isNotBlank() } }
     }
 
     private suspend fun updateForeground(title: String, status: String, progress: Int, total: Int) {
