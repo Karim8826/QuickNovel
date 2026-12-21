@@ -387,12 +387,21 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                 progressPercent = (((completed + inProgressChapter) * 100f) / totalChapters)
                     .toInt().coerceIn(0, 99)
             }
+            val stage = data.getString("stage").orEmpty()
+            val part = data.getInt("translation_part", 0)
+            val parts = data.getInt("translation_parts", 0)
             progressStatus = when (info.state) {
                 WorkInfo.State.ENQUEUED -> "Waiting for a network connection or available worker…"
-                WorkInfo.State.RUNNING -> if (currentChapter > 0) "Translating chapter $currentChapter…" else "Preparing translation…"
+                WorkInfo.State.RUNNING -> when (stage) {
+                    "fetching" -> "Fetching chapter $currentChapter…"
+                    "translating" -> if (parts > 0) "Translating chapter $currentChapter — part $part of $parts…" else "Translating chapter $currentChapter…"
+                    "saving" -> "Saving chapter $currentChapter…"
+                    "cover" -> "Preparing the book cover…"
+                    "building_epub" -> "Building your EPUB…"
+                    else -> if (currentChapter > 0) "Preparing chapter $currentChapter…" else "Preparing translation…"
+                }
                 WorkInfo.State.SUCCEEDED -> "The translated EPUB is ready."
-                WorkInfo.State.FAILED -> info.outputData.getString("error")
-                    ?: "The export failed. Check the notification for details."
+                WorkInfo.State.FAILED -> info.outputData.getString("error") ?: "The export failed. Check the notification for details."
                 WorkInfo.State.CANCELLED -> "The export was cancelled."
                 WorkInfo.State.BLOCKED -> "Waiting for another export to finish…"
             }
