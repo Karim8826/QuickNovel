@@ -23,4 +23,9 @@ internal object AiKeyRotationPolicy {
         return trigger == Trigger.QUOTA_EXHAUSTED ||
             trigger == Trigger.AUTHENTICATION_REJECTED
     }
+
+    fun isUnattemptedAccount(candidateAccountId: String, attemptedAccountIds: Set<String>): Boolean {
+        return candidateAccountId.isNotBlank() &&
+            attemptedAccountIds.none { it.equals(candidateAccountId, ignoreCase = true) }
+    }
 }

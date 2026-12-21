@@ -485,6 +485,8 @@ These are outstanding verification tasks, not proof that every item is currently
 ## 11. Change log
 
 ### 2026-12-21 — AI translation cache integrity audit
+- Further hardened Cloudflare multi-key handling: quota-exhausted status now applies to every saved token paired with the same Account ID, and resetting one token's status resets the account group. Automatic fallback tracks attempted Account IDs so it never retries a second token for an already exhausted account.
+- Added regression coverage for account-group matching and avoiding repeated attempts to the same Cloudflare account. Live multi-account behavior still requires testing with real paired account credentials.
 - Found another reliability issue: output-limit and repeatedly malformed structured responses retried the same batch without reducing its size. Output-limit responses now split immediately; other format failures split after bounded retries, down to individual chunks.
 - Tightened OpenAI-compatible response parsing so content-filter and tool-call finish reasons cannot be mistaken for completed translations.
 - Found a key-rotation oversight: Cloudflare quota rotation was disabled unconditionally even though each saved token can be paired with a different Cloudflare Account ID. Automatic quota failover now considers only credentials belonging to a different account; same-account tokens are not wasted against an account-level exhausted allocation.

@@ -1,6 +1,7 @@
 package com.lagradost.quicknovel.util.translation.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AiTranslationSettingsTest {
@@ -38,6 +39,23 @@ class AiTranslationSettingsTest {
         assertEquals("north-small-translate-1.0", AiTranslationSettings.COHERE_MODEL)
         assertEquals("qwen/qwen3.8-27b", AiTranslationSettings.GROQ_MODEL)
         assertEquals("@cf/zai-org/glm-4.7-flash", AiTranslationSettings.CLOUDFLARE_MODEL)
+    }
+
+    @Test
+    fun cloudflareAccountStatusGroupsOnlyMatchingKeysCaseInsensitively() {
+        val keys = listOf("token-a", "token-b", "token-c")
+        val accounts = mapOf(
+            "token-a" to "AABB",
+            "token-b" to "aabb",
+            "token-c" to "CCDD"
+        )
+        assertEquals(
+            listOf("token-a", "token-b"),
+            AiTranslationSettings.cloudflareKeysForAccount(keys, accounts, "AaBb")
+        )
+        assertTrue(
+            AiTranslationSettings.cloudflareKeysForAccount(keys, accounts, "").isEmpty()
+        )
     }
 
     @Test

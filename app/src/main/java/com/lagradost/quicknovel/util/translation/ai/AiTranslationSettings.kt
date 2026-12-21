@@ -122,15 +122,22 @@ object AiTranslationSettings {
     fun setProviderKeyStatus(context: Context, provider: String, key: String, status: String) {
         require(provider in supportedProviders)
         require(status in setOf("Active", "Quota exhausted", "Rate limited", "Capacity unavailable", "Invalid key", "Access denied", "Not checked"))
+        val keysToUpdate = if (provider == PROVIDER_CLOUDFLARE && status == "Quota exhausted") {
+            val accountId = getCloudflareAccountId(context, key)
+            val keys = getProviderKeys(context, provider)
+            val accountIds = keys.associateWith { getCloudflareAccountId(context, it) }
+            cloudflareKeysForAccount(keys, accountIds, accountId).ifEmpty { listOf(key) }
+        } else listOf(key)
         synchronized(keyStatusLock) {
             val statuses = getProviderKeyStatuses(context, provider).toMutableMap()
-            val fingerprint = keyFingerprint(key)
-            val current = statuses[fingerprint]
-            // A concurrent successful request must not erase a terminal failure recorded
-            // by another request using the same key.
+            // Cloudflare daily quota status is account-scoped, so all tokens paired with
+            // the exhausted account are updated together.
             val terminal = setOf("Quota exhausted", "Invalid key", "Access denied")
-            if (status == "Active" && current in terminal) return
-            statuses[fingerprint] = status
+            keysToUpdate.forEach { statusKey ->
+                val fingerprint = keyFingerprint(statusKey)
+                val current = statuses[fingerprint]
+                if (!(status == "Active" && current in terminal)) statuses[fingerprint] = status
+            }
             preferences(context).edit().putString(
                 statusPreferenceName(provider),
                 statuses.entries.joinToString("\n") { "${it.key}=${it.value}" }
@@ -140,9 +147,15 @@ object AiTranslationSettings {
 
     fun resetProviderKeyStatus(context: Context, provider: String, key: String) {
         require(provider in supportedProviders)
+        val keysToReset = if (provider == PROVIDER_CLOUDFLARE) {
+            val accountId = getCloudflareAccountId(context, key)
+            val keys = getProviderKeys(context, provider)
+            val accountIds = keys.associateWith { getCloudflareAccountId(context, it) }
+            cloudflareKeysForAccount(keys, accountIds, accountId).ifEmpty { listOf(key) }
+        } else listOf(key)
         synchronized(keyStatusLock) {
             val statuses = getProviderKeyStatuses(context, provider).toMutableMap()
-            statuses.remove(keyFingerprint(key))
+            keysToReset.forEach { statuses.remove(keyFingerprint(it)) }
             preferences(context).edit().putString(
                 statusPreferenceName(provider),
                 statuses.entries.joinToString("\n") { "${it.key}=${it.value}" }
@@ -182,6 +195,17 @@ object AiTranslationSettings {
     fun getCloudflareAccountIds(context: Context): List<String> {
         return getProviderKeys(context, PROVIDER_CLOUDFLARE).map { token ->
             getCloudflareAccountId(context, token)
+        }
+    }
+
+    internal fun cloudflareKeysForAccount(
+        keys: List<String>,
+        accountIdsByKey: Map<String, String>,
+        accountId: String
+    ): List<String> {
+        if (accountId.isBlank()) return emptyList()
+        return keys.filter { key ->
+            accountIdsByKey[key]?.equals(accountId, ignoreCase = true) == true
         }
     }
 

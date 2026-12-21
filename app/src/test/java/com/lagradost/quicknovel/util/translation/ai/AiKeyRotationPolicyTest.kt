@@ -45,6 +45,13 @@ class AiKeyRotationPolicyTest {
     }
 
     @Test
+    fun cloudflareFallbackDoesNotRetryAnAccountAlreadyAttemptedThroughAnotherToken() {
+        assertFalse(AiKeyRotationPolicy.isUnattemptedAccount("AABB", setOf("aabb")))
+        assertTrue(AiKeyRotationPolicy.isUnattemptedAccount("CCDD", setOf("aabb")))
+        assertFalse(AiKeyRotationPolicy.isUnattemptedAccount("", setOf("aabb")))
+    }
+
+    @Test
     fun cloudflareAuthenticationFailureCanRotateWithinTheSameAccount() {
         assertTrue(
             AiKeyRotationPolicy.shouldRotate(

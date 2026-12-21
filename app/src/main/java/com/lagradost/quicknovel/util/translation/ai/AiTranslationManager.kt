@@ -353,7 +353,7 @@ class AiTranslationManager(context: Context) {
             val response = try {
                 request(batchKey, model, prompt, provider, fallbackKeys = providerKeys)
             } catch (badRequest: AiRequestRejectedException) {
-                if (batch.size <= 1 || splitDepth >= MAX_BAD_REQUEST_SPLIT_DEPTH) throw badRequest
+                if (batch.size <= 1 || splitDepth >= MAX_BATCH_SPLIT_DEPTH) throw badRequest
                 val midpoint = (batch.size + 1) / 2
                 QuickNovelDiagnostics.event(
                     "ai_translation_batch_split",
@@ -390,6 +390,10 @@ class AiTranslationManager(context: Context) {
                 )
                 return candidate
             } catch (formatError: IllegalStateException) {
+                if (formatError.message?.contains("incomplete output (content_filter)") == true ||
+                    formatError.message?.contains("incomplete output (tool_calls)") == true ||
+                    formatError.message?.contains("incomplete output (function_call)") == true
+                ) throw formatError
                 lastFormatError = formatError
                 QuickNovelDiagnostics.event(
                     "ai_translation_response_format_retry",
@@ -398,7 +402,7 @@ class AiTranslationManager(context: Context) {
                 val outputLimitReached = formatError.message
                     ?.contains("output token limit", ignoreCase = true) == true
                 if (outputLimitReached || responseAttempt >= MAX_RESPONSE_FORMAT_RETRIES) {
-                    if (batch.size > 1 && splitDepth < MAX_BAD_REQUEST_SPLIT_DEPTH) {
+                    if (batch.size > 1 && splitDepth < MAX_BATCH_SPLIT_DEPTH) {
                         val midpoint = (batch.size + 1) / 2
                         QuickNovelDiagnostics.event(
                             "ai_translation_format_batch_split",
@@ -616,14 +620,18 @@ class AiTranslationManager(context: Context) {
                 // so only a credential paired with a different Account ID is a useful fallback.
                 val autoRotation = AiTranslationSettings.isAutomaticKeyRotationEnabled(appContext, provider)
                 val tried = attemptedKeys + selectedKey
-                val selectedAccountId = if (provider == AiTranslationSettings.PROVIDER_CLOUDFLARE) {
-                    AiTranslationSettings.getCloudflareAccountId(appContext, selectedKey)
-                } else ""
+                val attemptedAccountIds = if (provider == AiTranslationSettings.PROVIDER_CLOUDFLARE) {
+                    (attemptedKeys + selectedKey).mapNotNull { attemptedKey ->
+                        AiTranslationSettings.getCloudflareAccountId(appContext, attemptedKey).takeIf { it.isNotBlank() }
+                    }.toSet()
+                } else emptySet()
                 val nextKey = fallbackKeys.firstOrNull { candidate ->
                     candidate !in tried && (
                         provider != AiTranslationSettings.PROVIDER_CLOUDFLARE ||
-                            AiTranslationSettings.getCloudflareAccountId(appContext, candidate)
-                                .let { it.isNotBlank() && selectedAccountId.isNotBlank() && !it.equals(selectedAccountId, ignoreCase = true) }
+                            AiKeyRotationPolicy.isUnattemptedAccount(
+                                AiTranslationSettings.getCloudflareAccountId(appContext, candidate),
+                                attemptedAccountIds
+                            )
                         )
                 }
                 if (!AiKeyRotationPolicy.shouldRotate(
@@ -908,7 +916,7 @@ class AiTranslationManager(context: Context) {
         // only that response-format failure, preserving completed batch checkpoints.
         private const val MAX_RESPONSE_FORMAT_RETRIES = 2
         // At most 16 -> 8 -> 4 -> 2 -> 1 chunks on a provider HTTP 400.
-        private const val MAX_BAD_REQUEST_SPLIT_DEPTH = 4
+        private const val MAX_BATCH_SPLIT_DEPTH = 4
         private const val CONNECT_TIMEOUT_MS = 15000
         private const val READ_TIMEOUT_MS = 120000
     }
