@@ -573,6 +573,21 @@ object AliceSWProvider : MainAPI() {
         ).any { normalized.contains(it) }
     }
 
+    /** Extract chapter prose without translating unrelated page chrome. */
+    internal fun extractExportChapterParagraphs(html: String): List<String> {
+        val document = Jsoup.parse(html)
+        document.select("script,style,iframe,form,button,input,textarea,select,noscript,svg,canvas,video,audio,nav,header,footer,aside").remove()
+        val selectors = listOf("[class*=chapter-content]", "[class*=chapter-body]", "[class*=reader-content]", "[class*=read-content]", "[class*=chapter-text]", "article", "main")
+        val root = selectors.asSequence().mapNotNull { selector -> document.select(selector).maxByOrNull { it.text().length } }
+            .firstOrNull { it.text().trim().length >= 20 } ?: document.body()
+        val candidates = root.select("p, [data-line], .wtr-line, [class*=paragraph], [class*=line]")
+        val leaves = candidates.filter { candidate -> candidate.text().isNotBlank() && candidates.none { other -> other !== candidate && other.parents().any { it === candidate } } }
+        val blocks = leaves.map { it.text().trim() }.filter { it.isNotBlank() }
+        val result = blocks.ifEmpty { root.children().map { it.text().trim() }.filter { it.isNotBlank() } }
+        if (result.isEmpty() || result.sumOf { it.length } < 20) throw ErrorLoadingException("AliceSW chapter contained no readable chapter text.")
+        if (isWebsiteAccessGate(result.joinToString("\\n"))) throw ErrorLoadingException("AliceSW denied this chapter. Sign in or unlock it before exporting.")
+        return result
+    }
     /**
      * Parse reader HTML after the page has been rendered. The current AliceSW
      * reader is a client-rendered Next.js page; a plain HTTP GET often returns
