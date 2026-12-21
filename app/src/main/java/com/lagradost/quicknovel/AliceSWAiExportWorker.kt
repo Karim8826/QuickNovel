@@ -113,6 +113,7 @@ class AliceSWAiExportWorker(
                 coroutineContext.ensureActive()
                 val chapter = book.chapters[index]
                 if (!AiTranslationEpubManager.hasTranslatedChapter(applicationContext, book, index)) {
+                    setProgress(Data.Builder().putInt("completed", completed).putInt("total", selected.count()).putInt("current_chapter", index + 1).putString("stage", "fetching").build())
                     val html = fetchChapterWithRetry(chapter.url)
                     val paragraphs = AliceSWProvider.extractExportChapterParagraphs(html)
                     if (paragraphs.isEmpty()) throw IllegalStateException("Chapter ${index + 1} contained no readable paragraphs.")
@@ -142,6 +143,7 @@ class AliceSWAiExportWorker(
                     ) {
                         throw IllegalStateException("AI translation returned incomplete paragraphs for chapter ${index + 1}. Retry this export.")
                     }
+                    setProgress(Data.Builder().putInt("completed", completed).putInt("total", selected.count()).putInt("current_chapter", index + 1).putString("stage", "saving").build())
                     AiTranslationEpubManager.saveExportTranslatedChapter(
                         context = applicationContext,
                         book = book,
@@ -170,6 +172,7 @@ class AliceSWAiExportWorker(
                 )
             }
 
+            setProgress(Data.Builder().putInt("completed", completed).putInt("total", selected.count()).putInt("current_chapter", 0).putString("stage", "cover").build())
             if (!AiTranslationEpubManager.hasExportCover(applicationContext, book)) {
                 book.posterUrl?.let { coverUrl ->
                     try {
