@@ -98,4 +98,28 @@ class AliceSWReaderExtractionTest {
     fun readerTicketForbiddenResponseUsesWebsiteFallback() {
         assertTrue(AliceSWProvider.shouldTryWebsiteFallback(403, false, false, false, false))
     }
+    @Test
+    fun aiEpubExtractionUsesChapterContainerAndExcludesPageChrome() {
+        val html = """
+            <html><body>
+              <header><p>Navigation must never be translated as novel content.</p></header>
+              <main><div class="chapter-content">
+                <p>First actual chapter paragraph with meaningful content.</p>
+                <div data-line="2">Second actual chapter paragraph with meaningful content.</div>
+              </div></main>
+              <footer><p>Footer recommendation must never be translated.</p></footer>
+            </body></html>
+        """.trimIndent()
+        val result = AliceSWProvider.extractExportChapterParagraphs(html)
+        assertEquals(2, result.size)
+        assertTrue(result.any { it.contains("First actual chapter") })
+        assertTrue(result.any { it.contains("Second actual chapter") })
+        assertTrue(result.none { it.contains("Navigation") || it.contains("Footer") })
+    }
+
+    @Test(expected = com.lagradost.quicknovel.ErrorLoadingException::class)
+    fun aiEpubExtractionRejectsApplicationShellWithoutChapterText() {
+        AliceSWProvider.extractExportChapterParagraphs("<html><body><main><div id='__next'></div></main></body></html>")
+    }
+
 }
