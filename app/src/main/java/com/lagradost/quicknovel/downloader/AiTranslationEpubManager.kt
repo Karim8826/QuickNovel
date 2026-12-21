@@ -193,7 +193,7 @@ object AiTranslationEpubManager {
         )
         finalizeAiEpub(
             context, book.data.meta.name, book.data.meta.author,
-            sourceUrl, book.data.poster, null
+            sourceUrl, book.data.poster, null, book.data.data.size
         )
     }
 
@@ -267,7 +267,10 @@ object AiTranslationEpubManager {
     }
 
     suspend fun finalizeExport(context: Context, book: AliceSWExportBook, sourceUrl: String) {
-        finalizeAiEpub(context, book.title, book.author, sourceUrl, book.posterUrl, book.description)
+        finalizeAiEpub(
+            context, book.title, book.author, sourceUrl, book.posterUrl,
+            book.description, book.chapters.size
+        )
     }
 
     private suspend fun finalizeAiEpub(
@@ -276,7 +279,8 @@ object AiTranslationEpubManager {
         author: String?,
         sourceUrl: String,
         posterUrl: String?,
-        description: String?
+        description: String?,
+        totalSourceChapters: Int? = null
     ) = withContext(Dispatchers.IO) {
         val handle = files(context, name, author)
         bookLocks.getOrPut(handle.id) { Mutex() }.withLock {
@@ -302,7 +306,10 @@ object AiTranslationEpubManager {
                 }
                 // The EPUB contains every valid saved checkpoint, in original AliceSW order.
                 // Keep source chapter positions separate from the number of EPUB sections.
-                val sourceChapterCount = (savedChapters.maxOfOrNull { it.index } ?: -1) + 1
+                val sourceChapterCount = maxOf(
+                    totalSourceChapters ?: 0,
+                    (savedChapters.maxOfOrNull { it.index } ?: -1) + 1
+                )
                 val savedChapterCount = savedChapters.size
                 val now = System.currentTimeMillis()
                 val response = ImmutableSearchResponse(
