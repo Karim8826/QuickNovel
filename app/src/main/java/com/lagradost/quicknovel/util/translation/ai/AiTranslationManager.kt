@@ -110,6 +110,10 @@ class AiTranslationManager(context: Context) {
             "ai_translation_cache",
             "provider=$provider model=$model chapterIndex=$chapterIndex hit=${cachedBeforeAnalysis != null}"
         )
+        // A validated cache hit needs no provider key, context analysis, or network call.
+        // Return immediately so completed chapters remain readable offline and do not
+        // incur latency or accidentally trigger quota/key-status failures.
+        if (cachedBeforeAnalysis != null) return cachedBeforeAnalysis
         val apiKey = AiTranslationSettings.getActiveProviderKey(appContext, provider)
         val autoRotationEnabled = AiTranslationSettings.isAutomaticKeyRotationEnabled(appContext, provider)
         val savedProviderKeys = AiTranslationSettings.getProviderKeys(appContext, provider)
@@ -125,10 +129,6 @@ class AiTranslationManager(context: Context) {
         // selected credential is eligible; in automatic mode, healthy same-provider keys
         // are distributed across batches and used as local fallbacks.
         val providerKeys = if (autoRotationEnabled) usableProviderKeys else listOfNotNull(apiKey)
-        // A validated completed translation is local data. Return it even when every key
-        // is missing, invalid, or quota-exhausted; opening an already translated chapter
-        // must not require another provider request.
-        if (cachedBeforeAnalysis != null && providerKeys.isEmpty()) return cachedBeforeAnalysis
         if (providerKeys.isEmpty()) {
             throw IllegalStateException(
                 if (orderedProviderKeys.isEmpty()) "Add an API key for this AI model in settings."
@@ -177,8 +177,6 @@ class AiTranslationManager(context: Context) {
                 )
             }
         }
-        if (cachedBeforeAnalysis != null) return cachedBeforeAnalysis
-
         if (apiKey.isNullOrBlank()) {
             val providerName = AiTranslationSettings.getProviderDisplayName(provider)
             throw IllegalStateException("Add a $providerName trial API key in AI Translation settings first.")
