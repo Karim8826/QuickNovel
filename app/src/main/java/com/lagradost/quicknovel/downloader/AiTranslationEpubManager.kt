@@ -182,6 +182,9 @@ object AiTranslationEpubManager {
         translatedParagraphs: List<String>,
         poster: Bitmap?,
     ) {
+        require(book.data.meta.apiName == "AliceSW") {
+            "AI EPUB downloads are only supported for AliceSW novels."
+        }
         val sourceUrl = book.data.meta.sourceUrl?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("The source URL is unavailable for this streamed book.")
         val title = book.data.data.getOrNull(chapterIndex)?.name
