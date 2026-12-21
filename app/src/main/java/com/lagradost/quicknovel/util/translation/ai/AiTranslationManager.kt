@@ -395,7 +395,27 @@ class AiTranslationManager(context: Context) {
                     "ai_translation_response_format_retry",
                     "provider=$provider model=$model chapterIndex=$chapterIndex batch=$batchNumber/$totalBatches attempt=${responseAttempt + 1} maxAttempts=${MAX_RESPONSE_FORMAT_RETRIES + 1}"
                 )
-                if (responseAttempt >= MAX_RESPONSE_FORMAT_RETRIES) throw formatError
+                val outputLimitReached = formatError.message
+                    ?.contains("output token limit", ignoreCase = true) == true
+                if (outputLimitReached || responseAttempt >= MAX_RESPONSE_FORMAT_RETRIES) {
+                    if (batch.size > 1 && splitDepth < MAX_BAD_REQUEST_SPLIT_DEPTH) {
+                        val midpoint = (batch.size + 1) / 2
+                        QuickNovelDiagnostics.event(
+                            "ai_translation_format_batch_split",
+                            "provider=$provider model=$model chapterIndex=$chapterIndex batch=$batchNumber/$totalBatches chunks=${batch.size} splitDepth=$splitDepth outputLimit=$outputLimitReached"
+                        )
+                        val left = translateBatchWithRecovery(
+                            batch.take(midpoint), model, provider, providerKeys, from, to,
+                            previousSummaries, glossaryText, chapterIndex, batchNumber, totalBatches, splitDepth + 1
+                        )
+                        val right = translateBatchWithRecovery(
+                            batch.drop(midpoint), model, provider, providerKeys, from, to,
+                            previousSummaries, glossaryText, chapterIndex, batchNumber, totalBatches, splitDepth + 1
+                        )
+                        return left + right
+                    }
+                    throw formatError
+                }
                 delay(750L * (responseAttempt + 1))
             }
         }
@@ -592,15 +612,30 @@ class AiTranslationManager(context: Context) {
                     "provider=$provider model=$model attempt=${attempt + 1}",
                     quota
                 )
-                // Automatic rotation is opt-in. Manual mode keeps the user's selected key
-                // and reports the failure without silently changing credentials.
+                // Automatic rotation is opt-in. Cloudflare's daily allocation is account-scoped,
+                // so only a credential paired with a different Account ID is a useful fallback.
                 val autoRotation = AiTranslationSettings.isAutomaticKeyRotationEnabled(appContext, provider)
-                if (!AiKeyRotationPolicy.shouldRotate(autoRotation, provider, AiKeyRotationPolicy.Trigger.QUOTA_EXHAUSTED)) {
+                val tried = attemptedKeys + selectedKey
+                val selectedAccountId = if (provider == AiTranslationSettings.PROVIDER_CLOUDFLARE) {
+                    AiTranslationSettings.getCloudflareAccountId(appContext, selectedKey)
+                } else ""
+                val nextKey = fallbackKeys.firstOrNull { candidate ->
+                    candidate !in tried && (
+                        provider != AiTranslationSettings.PROVIDER_CLOUDFLARE ||
+                            AiTranslationSettings.getCloudflareAccountId(appContext, candidate)
+                                .let { it.isNotBlank() && selectedAccountId.isNotBlank() && !it.equals(selectedAccountId, ignoreCase = true) }
+                        )
+                }
+                if (!AiKeyRotationPolicy.shouldRotate(
+                        autoRotation,
+                        provider,
+                        AiKeyRotationPolicy.Trigger.QUOTA_EXHAUSTED,
+                        hasDifferentAccountFallback = nextKey != null
+                    )
+                ) {
                     throw quota
                 }
-                // Try each saved key for this same model at most once; never use paid fallback.
-                val tried = attemptedKeys + selectedKey
-                val nextKey = fallbackKeys.firstOrNull { it !in tried }
+                // Try each eligible saved credential for this same model at most once; never use paid fallback.
                 if (nextKey != null) return request(nextKey, model, prompt, provider, tried, fallbackKeys)
                 throw quota
             } catch (authentication: AiAuthenticationException) {

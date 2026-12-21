@@ -72,6 +72,9 @@ internal object AiTranslationResponseParser {
         if (finishReason == "length") {
             throw IllegalStateException("$providerName stopped before completing the response (output token limit). Retry with a smaller batch.")
         }
+        if (finishReason in setOf("content_filter", "tool_calls", "function_call")) {
+            throw IllegalStateException("$providerName stopped with incomplete output ($finishReason). Retry with a smaller batch.")
+        }
         val content = choice.path("message").path("content")
         if (content.isTextual && content.asText().isNotBlank()) return content.asText()
         if (content.isArray) {

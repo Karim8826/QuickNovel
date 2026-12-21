@@ -13,12 +13,13 @@ internal object AiKeyRotationPolicy {
     fun shouldRotate(
         automaticRotationEnabled: Boolean,
         provider: String,
-        trigger: Trigger
+        trigger: Trigger,
+        hasDifferentAccountFallback: Boolean = false
     ): Boolean {
         if (!automaticRotationEnabled) return false
         if (trigger == Trigger.QUOTA_EXHAUSTED &&
             provider == AiTranslationSettings.PROVIDER_CLOUDFLARE
-        ) return false // Workers AI daily allowance belongs to the account, not the API token.
+        ) return hasDifferentAccountFallback // Workers AI daily allowance is account-scoped.
         return trigger == Trigger.QUOTA_EXHAUSTED ||
             trigger == Trigger.AUTHENTICATION_REJECTED
     }

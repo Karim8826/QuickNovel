@@ -42,6 +42,20 @@ class AiTranslationResponseParserTest {
     }
 
     @Test
+    fun rejectsFilteredOrToolCallCompletionAsIncompleteTranslation() {
+        val filtered = """{"choices":[{"message":{"content":"partial"},"finish_reason":"content_filter"}]}"""
+        val toolCall = """{"choices":[{"message":{"content":"partial"},"finish_reason":"tool_calls"}]}"""
+        assertTrue(
+            runCatching { AiTranslationResponseParser.parseOpenAiCompatible(filtered, "Groq") }
+                .exceptionOrNull()?.message?.contains("incomplete output") == true
+        )
+        assertTrue(
+            runCatching { AiTranslationResponseParser.parseOpenAiCompatible(toolCall, "Groq") }
+                .exceptionOrNull()?.message?.contains("incomplete output") == true
+        )
+    }
+
+    @Test
     fun rejectsMissingChoicesAndEmptyText() {
         val missing = runCatching { AiTranslationResponseParser.parseOpenAiCompatible("{}", "Groq") }.exceptionOrNull()
         val empty = runCatching {

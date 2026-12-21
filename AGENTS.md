@@ -450,6 +450,8 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Verify complete Chinese-to-English coverage, including mixed-language chapters.
 - [ ] Detect missing, duplicated, reordered, or truncated batches.
 - [ ] Verify retry/backoff and meaningful recovery from repeated failures.
+- [ ] Verify output-limit and repeated malformed-response batch splitting against the four live model APIs.
+- [ ] Verify Cloudflare automatic quota failover across different Account IDs and no failover between keys sharing the same Account ID.
 - [ ] Verify multiple keys per model, persistence, status reporting, and quota handling.
 - [ ] Measure translation speed, memory, CPU, and reader responsiveness.
 - [ ] Verify interruption, cancellation, app restart, and resume.
@@ -483,6 +485,10 @@ These are outstanding verification tasks, not proof that every item is currently
 ## 11. Change log
 
 ### 2026-12-21 — AI translation cache integrity audit
+- Found another reliability issue: output-limit and repeatedly malformed structured responses retried the same batch without reducing its size. Output-limit responses now split immediately; other format failures split after bounded retries, down to individual chunks.
+- Tightened OpenAI-compatible response parsing so content-filter and tool-call finish reasons cannot be mistaken for completed translations.
+- Found a key-rotation oversight: Cloudflare quota rotation was disabled unconditionally even though each saved token can be paired with a different Cloudflare Account ID. Automatic quota failover now considers only credentials belonging to a different account; same-account tokens are not wasted against an account-level exhausted allocation.
+- Added policy/parser regression tests for account-aware Cloudflare quota rotation and incomplete finish reasons. Live provider behavior still requires real-key testing.
 - Found a confirmed completeness gap: complete translation-cache validation checked only paragraph count and non-empty output, so a cached translation containing substantial untranslated Chinese could be returned as successful.
 - Found a related checkpoint issue: partial-cache loading retained non-empty but untranslated chunks. The final chapter integrity check then failed, but those bad chunks remained checkpointed and would be reused on retry, preventing recovery.
 - Updated full-cache validation to apply the source/target-language integrity check before accepting cached translations.

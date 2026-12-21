@@ -22,7 +22,7 @@ class AiKeyRotationPolicyTest {
     }
 
     @Test
-    fun cloudflareAccountQuotaDoesNotWasteTimeRotatingTokens() {
+    fun cloudflareQuotaDoesNotRotateWithinTheSameAccount() {
         assertFalse(
             AiKeyRotationPolicy.shouldRotate(
                 true,
@@ -30,6 +30,22 @@ class AiKeyRotationPolicyTest {
                 AiKeyRotationPolicy.Trigger.QUOTA_EXHAUSTED
             )
         )
+    }
+
+    @Test
+    fun cloudflareQuotaCanRotateToAKeyFromAnotherAccount() {
+        assertTrue(
+            AiKeyRotationPolicy.shouldRotate(
+                true,
+                AiTranslationSettings.PROVIDER_CLOUDFLARE,
+                AiKeyRotationPolicy.Trigger.QUOTA_EXHAUSTED,
+                hasDifferentAccountFallback = true
+            )
+        )
+    }
+
+    @Test
+    fun cloudflareAuthenticationFailureCanRotateWithinTheSameAccount() {
         assertTrue(
             AiKeyRotationPolicy.shouldRotate(
                 true,
