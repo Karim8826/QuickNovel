@@ -1,207 +1,516 @@
 # QuickNovel — Project Bible, Handover & AI Agent Instructions
 
-> **This is the single source of truth for this project.** Read it before doing any work. It records project history, protected working systems, current implementation status, unresolved investigations, test requirements, and the user's working rules. Keep it current continuously.
+> **Single source of truth for this project.** Every agent must read this file before doing work. It defines the product goals, protected systems, development rules, priorities, verification standards, current status, and handover history. Keep it accurate as the project changes.
 
-Repository: https://github.com/Karim8826/QuickNovel  
-Primary working branch: `feature/ai-translation-modes`  
-User fork: Karim8826/QuickNovel
-
-## 0. Mandatory startup instruction — do this first
-
-At the start of **every** new conversation, agent session, handoff, or task:
-
-1. Open and read this exact file from the repository's current target branch: `AGENTS.md`.
-2. Verify the repository, target branch, latest HEAD SHA, and latest relevant commits. Do not assume the branch or commit is unchanged from a previous chat.
-3. Read the latest Change log entry and current status sections below.
-4. Inspect the actual source code and workflows relevant to the request. This document is a handover, not a substitute for checking current code.
-5. If the file cannot be accessed, stop and tell the user. Do not pretend to have read it or proceed based on an old summary.
-
-**Priority:** The user may refer to this document as **“the bible”**, **“project bible”**, **“handover file”**, or **“AGENTS.md”**. All mean this file. Its project boundaries and rules are mandatory unless the user explicitly changes them.
-
-## 1. Non-negotiable working rules
-
-1. **Fix defects, do not merely report them.** If you discover a bug, regression, omission, unsafe assumption, or meaningful UX problem in code you wrote or are responsible for, investigate it and fix it in the same work session. Do not stop at an audit report.
-2. **Understand the existing app before editing.** Trace relevant data flow, storage model, navigation, download lifecycle, reader behavior, and existing conventions. Reuse established app functionality instead of creating parallel implementations without a clear reason.
-3. **Protect working features.** Do not modify unrelated systems. In particular, do not touch WTR-Lab login/embedded browser/catalogue/AI chapter integration, the native downloader, or working AliceSW provider/catalogue/chapter fetching unless the user explicitly asks or a verified dependency requires it. If a change could affect one of these, inspect and test the impact first.
-4. **No regressions to existing translators.** AI translation work must preserve the existing translation framework and provider implementations unless explicitly authorized.
-5. **Chinese-to-English is critical.** Preserve chapter order, paragraphs, punctuation, formatting where practical, and complete translation coverage. Never silently accept partially translated chapters.
-6. **Keep native Chinese downloads and AI-translated downloads separate.** AliceSW's native downloader saves the original Chinese novel. The added AI exporter/downloader is only for AliceSW novels translated by the app. It must not replace, intercept, or alter native Chinese downloads.
-7. **AI EPUBs are first-class downloaded novels.** Save them through QuickNovel's existing downloaded-novels/library mechanisms so they appear in the Downloads page and open in the normal reader. Mark AI-translated downloads with a visible `AI` tag beside the title. Do not label ordinary/native downloads as AI.
-8. **AI exports are cumulative and resumable (Option A).** Exporting chapters 1–50 and later 51–100 must update/merge the same AI novel so the resulting EPUB contains chapters 1–100. Re-exporting overlapping ranges should reuse valid saved translations and fill missing chapters. Do not create duplicate novel entries or treat a later range as a separate book.
-9. **Preserve source chapter identity.** Partial/non-contiguous exports must retain original AliceSW chapter indexes and full source chapter count. Distinguish source indexes from the number of EPUB sections actually present. Restore this correctly after process death/restart; do not mark chapters downloaded merely because a higher index exists.
-10. **Stable identities and safe background work.** Avoid collision-prone identifiers for book/work identity. Background exports must be resumable, cancellation-aware, report accurate progress, and handle duplicate requests explicitly rather than silently ignoring them.
-11. **UX matters.** Test small screens, scrolling, keyboard/IME behavior, accessibility labels, loading/empty/error states, cancellation, retry, and returning to active background work. Progress must reflect the actual worker stage. Avoid UI-thread work, unnecessary recomposition, memory spikes, and app lag.
-12. **Audit before building.** Review the full diff and relevant call sites; look for compile errors, lifecycle problems, stale state, race conditions, incorrect metadata, resource leaks, performance/lag, and edge cases. Add focused tests for logic that can be unit-tested.
-13. **Run verification.** Run relevant unit tests and configured builds/workflows. Check actual job results and artifacts. A successful commit or queued workflow is not a successful build.
-14. **Be exact about status.** Never claim code was pushed, tests passed, a build succeeded, or an APK exists unless verified from tool output. Separate implemented, tested, pending, and unverified work. Never invent download links or artifact paths.
-15. **Batch related work.** Avoid repeated builds for tiny changes when a coherent batch can be reviewed and tested together. Do not start a build before user-approved implementation is ready unless the user explicitly requests an immediate build.
-16. **No unrelated scope creep.** Do only requested work and necessary fixes. Ask one focused question if a decision materially affects architecture or user-visible behavior and cannot safely be inferred.
-17. **Update this file continuously.** Every commit that adds, modifies, or deletes application code, tests, build configuration, or project behavior MUST also update this file's Change log in the **same commit**. Record the date, exact changed areas/behavior, tests run and outcomes, workflow/build status, artifact status, and known limitations. Do not leave updates until the end of a project or handover. If no code changes are made, do not fabricate a code-change entry.
-18. **Keep the handover current.** When a feature's status changes, a bug is fixed/discovered, a test is added/fails/passes, a workflow is run/cancelled, or the user changes a requirement, update the relevant status/backlog section as well as the Change log. Mark completed items with evidence; move obsolete items to history rather than silently deleting context.
-19. **Start every work session here.** Read this file from the current target branch, verify branch/HEAD, then inspect latest commits and relevant code. Do not rely on an old chat summary when repository state can be checked directly.
-
-## 2. Project history and what has been built
-
-### 2.1 QuickNovel and AliceSW source integration
-- The project is the user's QuickNovel Android fork.
-- Original upstream project: https://github.com/LagradOst/QuickNovel
+- Repository: https://github.com/Karim8826/QuickNovel
+- Upstream: https://github.com/LagradOst/QuickNovel
 - User fork: https://github.com/Karim8826/QuickNovel
-- AliceSW website: https://www.alicesw.com/
-- AliceSW is a Chinese-language novel source. Its book pages use routes such as `/books/{id}`; chapter reading pages use `/read/{id}`.
-- AliceSW provider integration was developed in the `feature/alicesw-provider` work and then carried forward into current work.
-- The user reported the AliceSW provider was working correctly after previous fixes. Treat its catalogue, search, login, chapter fetching, translations of metadata, and navigation as protected working functionality. Do not rewrite it casually.
-- Previously identified performance/UX concerns included slow catalogue/category loading (including a long wait on Most Popular) and Open-to-website behavior. Do not assume these remain broken; verify only if the user asks or a related change risks them.
+- Primary working branch: `feature/ai-translation-modes`
+- Project file: `AGENTS.md` at repository root
 
-### 2.2 AI translation framework and configuration
-User's goal is to add AI translation as an additional option within the existing translation architecture, not replace existing translators.
-- Existing translation providers/framework must remain intact.
-- User wants multiple AI model choices (initially Gemini and Cohere, with a broader set of around 4–5 model choices discussed), and the UI wording should say **AI translation model**, not confuse it with novel-source providers.
-- User wants users to add and remove multiple API keys, especially keys from multiple Google accounts, see which keys are active/exhausted/limited, and select/switch among their own keys.
-- User does not want automatic switching between different models at this stage. Switching among configured keys for the same selected model is the acceptable fallback direction.
-- The user requires no payment or credit card as a prerequisite for the intended free-tier workflow. Provider free-tier policies and quotas can change; never promise unlimited availability.
-- Keys must be stored locally and handled securely; do not expose them in logs, crash reports, UI screenshots, or commits.
-- Keep the settings UI straightforward and include usable in-app setup guidance/tutorials.
-- Translation quality is especially important for Chinese-to-English. Entire chapters must be translated; untranslated Chinese fragments, missing batches, broken paragraph order, or partial success must be detected rather than silently accepted.
-- The user previously reported one case where chapter 2 translated but chapter 1 repeatedly failed. This requires diagnosis against current code/provider responses before claiming it is fixed.
-- Earlier discussions included slow chapter translation and possible parallel translation/multiple keys. Any concurrency change must be evidence-based and bounded by provider quotas, rate limits, memory, ordering, cancellation, and app responsiveness. Do not simply maximize parallelism.
-- Retry must not get stuck repeating the same failed state without meaningful recovery. Inspect error classification, retry/backoff, request payloads, and checkpoint state before changing it.
+---
 
-### 2.3 WTR-Lab
-- WTR-Lab login, embedded browser/session, catalogue, and AI/web chapter support are established working systems from the user's perspective.
-- User previously requested WTR-Lab sign-in in Settings and an embedded browser that uses the web session/cookies, with a visible logged-in state.
-- The magic-link flow was problematic: email sends a magic link; opening it in a browser leads to a short countdown before sign-in. Several links failed in the attempted native sign-in flow.
-- User chose to shelve/fix the magic-link flow later after the embedded browser direction was explored.
-- **Current instruction: do not touch WTR-Lab at all unless the user explicitly asks.** Do not reopen the login flow, refactor its session handling, or modify its catalogue/AI chapter integration as part of unrelated work.
+## 0. Mandatory startup procedure
 
-### 2.4 AI-translated EPUB export/download — current active work
-User clarified the separation explicitly:
-- The existing native downloader downloads the original Chinese AliceSW novel.
-- The new exporter/downloader is only for novels translated by the app (AI-translated AliceSW novels).
-- Those translated novels must be saved in QuickNovel's existing Downloads page and be readable like other downloaded novels.
-- Each AI-translated novel must show an extra visible **AI** tag next to its title.
-- User approved **Option A**: exports of separate chapter ranges accumulate into one EPUB/book. Example: export 1–50, then 51–100; user sees one AI novel with chapters 1–100. Overlapping ranges should not create duplicates or erase valid saved translations.
+At the beginning of every new conversation, agent session, handoff, or task:
 
-Latest implementation batch included:
-- AI EPUB manager changes to separate full source chapter count from the number of saved EPUB sections.
-- Restoration of original zero-based chapter indexes from checkpoint names such as `ai_translated_<index>.txt`, including non-contiguous saved indexes.
-- Reader-side AI EPUB validation based on actual EPUB section count rather than the highest source index.
-- AI marker in Downloads list and grid for entries using the dedicated AI import source.
+1. Read this exact `AGENTS.md` from the current target branch.
+2. Verify the repository, branch, latest HEAD SHA, and recent commits. Never assume a previous session's branch or commit is still current.
+3. Read the current project priorities, protected-system rules, status, backlog, and latest Change log entries.
+4. Inspect the actual source code, tests, build configuration, and workflows relevant to the task. This document is a handover, not a substitute for source inspection.
+5. Check whether there are uncommitted or concurrent changes before editing. Do not overwrite another contributor's work.
+6. If this file or the relevant repository state cannot be accessed, stop and tell the user. Do not pretend to have inspected it.
+
+The user may call this document the **bible**, **project bible**, **handover**, or **AGENTS.md**. These refer to this file. The user's latest explicit instructions override older historical notes; update this file when requirements change.
+
+## 1. Product mission and approved priorities
+
+The goal is a **working, smooth, stable, reliable QuickNovel Android app** that can read novels from AliceSW and WTR-Lab, translate AliceSW novels reliably with AI, and save those translations for later reading.
+
+The app must remain responsive and predictable. More features are not progress if they break existing functionality, introduce lag, lose data, or make reading unreliable.
+
+### Approved development order
+
+1. **AI translation reliability and quality.**
+2. **AI EPUB exporter/downloader reliability and end-to-end behavior.**
+3. **General application stability, performance, UX, and regression audit.**
+4. **WTR-Lab search repair**, as a separate, isolated task when reached. It is the only permitted WTR-Lab code-change scope.
+
+Do not silently reorder these priorities. If a serious release-blocking defect is discovered elsewhere, report its impact and ask before changing the approved order unless the user has already authorized the necessary emergency fix.
+
+### Overall quality requirements
+
+- No avoidable crashes, hangs, freezes, data loss, or broken navigation.
+- No unnecessary UI lag, main-thread blocking, memory spikes, or excessive background work.
+- Preserve existing QuickNovel features and established app architecture.
+- Use existing download, library, reader, persistence, and translation mechanisms where appropriate instead of creating parallel systems.
+- Make loading, progress, empty, error, retry, cancellation, and completion states accurate and understandable.
+- Handle app restarts, process death, network interruptions, and provider errors safely.
+- Keep changes appropriately scoped and avoid unrelated refactoring.
+
+## 2. Non-negotiable development rules
+
+These are mandatory for every agent and every task.
+
+1. **Inspect before changing.** Trace the relevant code path and its callers, data flow, persistence, lifecycle, UI, and dependencies before editing.
+2. **Look for mistakes and oversights proactively.** Do not only implement the literal request. Review the surrounding implementation for edge cases, incorrect assumptions, missing state handling, race conditions, data inconsistencies, regressions, and UX problems that are directly related to the task.
+3. **Fix confirmed problems, not just report them.** When review or testing reveals a defect within the approved scope, investigate its root cause, implement the appropriate fix, and add a regression test where practical. Do not knowingly leave an in-scope defect in place and merely mention it in the final summary.
+4. **Respect scope and protected systems.** Fixes must remain within the approved task. If a discovered problem requires changing a protected system or expanding scope, stop and obtain the user's approval.
+5. **Preserve working behavior.** Do not rewrite functioning systems for style, convenience, or speculative cleanup. Prefer the smallest safe change.
+6. **No translation regressions.** AI translation work must not break or replace existing non-AI translators or the shared translation framework.
+7. **No downloader confusion.** Keep original Chinese downloads and AI-translated downloads separate.
+8. **Test behavior, not just compilation.** Use focused tests, integration checks, workflow builds, and runtime/device checks where available.
+9. **Review the whole diff.** Inspect every changed file and relevant call site for accidental edits, unused code, duplicated logic, unsafe assumptions, compatibility issues, and hidden regressions.
+10. **Check performance and UX.** Consider small screens, scrolling, keyboard/IME behavior, accessibility, themes, long titles, progress accuracy, retries, cancellation, and returning to active work.
+11. **Be exact about verification.** Clearly distinguish implemented, unit-tested, build-verified, runtime-tested, device-tested, and user-confirmed. Never claim a test or build passed without evidence.
+12. **Do not fabricate artifacts or links.** Only provide an APK/download link when the exact artifact exists and its download link has been verified.
+13. **Batch related work.** Complete related implementation and review before starting a build. Avoid unnecessary repeated builds for tiny changes.
+14. **No unauthorized scope creep.** Do not add features, change architecture, or modify protected integrations without approval.
+15. **Keep the user informed with a useful final report.** After implementation, summarize what changed, what defects/oversights were found, what was fixed, tests and build results, remaining risks, and the exact GitHub Actions build/status link for the relevant commit.
+16. **Update this bible continuously.** Every commit that changes application code, tests, build configuration, or project behavior must also update this file's relevant status/backlog and Change log in the same commit.
+17. **Record honest history.** Do not erase failed tests, cancelled workflows, or unresolved defects from the record. Mark them accurately and move superseded information into history when necessary.
+
+## 3. Protected systems and strict boundaries
+
+### 3.1 WTR-Lab — completely frozen except search
+
+<badge>Protected integration — strict freeze</badge>
+
+The user's latest report is that WTR-Lab works properly except for its search function.
+
+Working features to protect include:
+- Login and account/session behavior.
+- Embedded browser and website session/cookies.
+- Logged-in state and access to sign-in-required content.
+- Novel catalogue and browsing.
+- Opening novels and loading/reading chapters.
+- Existing WTR-Lab web/AI chapter functionality.
+- Related UI, navigation, and persistence.
+
+**Absolute rule: do not modify any WTR-Lab functionality except the search function.**
+
+Prohibited unless the user explicitly changes this rule:
+- Refactoring WTR-Lab code.
+- Optimizing or redesigning WTR-Lab.
+- Changing login, magic-link, embedded browser, cookies, authentication, or session handling.
+- Changing catalogue, novel details, chapter fetching, reading, or web/AI chapter behavior.
+- Changing WTR-Lab interfaces or shared abstractions in a way that alters its behavior.
+- Opportunistic cleanup of WTR-Lab files.
+
+The one approved exception is the isolated WTR-Lab search repair:
+1. Reproduce the search problem on current code.
+2. Identify the actual cause.
+3. Make the smallest search-specific change possible.
+4. Add focused tests where practical.
+5. Verify search behavior.
+6. Regression-test the protected WTR-Lab login/session, catalogue, novel opening, and chapter reading paths.
+7. If the search fix requires modifying anything beyond search-specific code or a strictly necessary shared dependency, stop and ask the user first.
+
+For unrelated work, do not edit WTR-Lab. If a proposed change might affect WTR-Lab indirectly through shared code, inspect the dependency and run regression checks. If safety cannot be established without modifying WTR-Lab, stop and ask.
+
+Historical note: a previous magic-link flow investigation was shelved. It is not authorization to reopen or change that flow.
+
+### 3.2 AliceSW provider — preserve working source integration
+
+AliceSW is a Chinese-language novel source. The user reports that the current provider works:
+- Latest novels load.
+- Catalogue browsing/sorting works.
+- Covers and pictures display.
+- Titles and metadata display.
+- Novel pages open.
+- Chapter lists load.
+- Chapters open and can be read.
+
+The current readability problem is that AliceSW content is Chinese and native translation does not translate it adequately. AI translation is the intended solution.
+
+Rules:
+- Preserve the functioning AliceSW source/provider integration.
+- Do not casually rewrite catalogue, sorting, cover, metadata, chapter-list, chapter-fetching, or navigation code.
+- Keep source fetching separate from AI translation responsibilities.
+- Do not make AI translation a replacement for the AliceSW provider.
+- Test AliceSW browsing and reading if a change touches shared code or can affect these paths.
+
+Earlier performance and Open-to-website concerns were reported historically. Do not assume they remain active defects; reproduce them against current code before making changes.
+
+### 3.3 Native QuickNovel downloader — preserve it
+
+The existing native downloader saves the original Chinese AliceSW novel.
+
+- Keep its current purpose and behavior.
+- Do not replace or intercept it with the AI exporter.
+- Do not change normal downloads into AI downloads.
+- Test native downloading if a shared download/library/reader component is changed.
+
+### 3.4 Existing non-AI translation systems — preserve them
+
+AI translation is an additional option within the existing translation framework.
+
+- Do not remove, replace, or casually refactor existing translation providers.
+- Changes to shared translation code require careful call-site review and regression tests.
+- Existing non-AI translators must continue to work after AI translation changes.
+
+## 4. AliceSW AI translation — priority 1
+
+### 4.1 Current model strategy
+
+There are currently **four implemented AI translation models**.
+
+Approved direction:
+- Keep the four existing models for now.
+- Keep the design extensible so additional models can be added later.
+- Adding a model must not require replacing or destabilizing existing models.
+- Preserve model selection and the existing settings experience unless a necessary defect is identified.
+- Do not add automatic switching across different models unless the user explicitly approves it.
+- Support multiple user-provided API keys for a selected model where the current provider integration permits it.
+
+### 4.2 Main translation objective
+
+The primary use case is **Chinese-to-English novel translation**. It must be reliable, complete, coherent, and readable.
+
+A chapter displaying English text is not sufficient proof of success. Verify that the entire source chapter has been translated.
+
+Requirements:
+1. Every chapter must be handled, including chapter 1.
+2. No unintended Chinese paragraphs or fragments may remain in an English translation.
+3. No source paragraphs may be silently omitted.
+4. No paragraphs may be duplicated.
+5. Paragraph and chapter order must be preserved.
+6. Long chapters must be split into safe batches without truncation or loss.
+7. Failed or missing batches must be detected and retried appropriately.
+8. A chapter must not be marked successful if any required batch failed or output is incomplete.
+9. Previously successful translations should be reused where valid.
+10. Translation progress, completion, and error states must reflect actual work.
+11. Translation must not freeze the reader or block the main thread.
+12. Improve speed only without sacrificing completeness, quality, ordering, or provider-limit safety.
+13. Handle network interruptions, app backgrounding, cancellation, process death, and resumption safely.
+14. Preserve titles, paragraph boundaries, and useful formatting where practical.
+15. Other language directions must not be broken by Chinese-to-English improvements.
+
+### 4.3 Known chapter 1 issue
+
+The user previously tested a case where chapter 2 translated but chapter 1 repeatedly failed. A fix was later implemented, but the user has **not yet retested it**.
+
+Therefore:
+- Chapter 1 is an outstanding verification item, not a confirmed resolved issue.
+- Reproduce against current HEAD.
+- Test chapter 1 plus several later chapters.
+- Do not claim the fix works until there is test evidence and the user can verify it in the app.
+
+### 4.4 All four models must be tested
+
+Do not infer that every model works because one model succeeds.
+
+Test all four current models with:
+- Short and long chapters.
+- Mixed Chinese/English content.
+- Unusual punctuation and formatting.
+- Large batch counts and chunk boundaries.
+- Provider/network failures.
+- Rate limits and quota exhaustion.
+- Invalid or revoked keys.
+- Malformed, empty, or truncated model responses.
+- Retry and resume behavior.
+- App backgrounding and interruption.
+
+Compare completeness and stability, not just whether a request returns text.
+
+### 4.5 API key management and provider limits
+
+- Users should be able to add and remove their own keys.
+- Support multiple keys per model where supported.
+- Display meaningful key states such as active, exhausted, limited, invalid, or unavailable when this can be determined reliably.
+- Store keys locally and handle them securely.
+- Never expose keys in logs, crash reports, screenshots, commits, or user-facing errors.
+- Keep setup and key management understandable.
+- Prefer free-tier options that do not require payment details when available.
+- Provider quotas and free-tier policies can change. Never promise unlimited free usage or assume a provider's current quota is permanent.
+- Do not implement cross-model automatic fallback without explicit approval.
+
+### 4.6 Reliability, retry, and performance investigation
+
+When translation fails or stalls:
+- Inspect sanitized error categories and provider responses.
+- Distinguish network errors, quota/rate-limit responses, invalid keys, malformed output, permanent input errors, and internal app errors.
+- Do not retry permanent failures indefinitely.
+- Use appropriate bounded retry/backoff for transient failures.
+- Verify checkpoint state and batch identity to avoid repeating the same unrecoverable request.
+- Measure elapsed time, memory, CPU, and concurrency before optimizing.
+- Consider bounded parallelism only after evaluating provider quotas, ordering, cancellation, memory, and rate limits.
+- Never maximize concurrency blindly.
+
+## 5. AI EPUB exporter/downloader — priority 2
+
+### 5.1 Strict separation of download types
+
+There are two distinct download paths:
+
+**Native QuickNovel downloader**
+- Saves the original Chinese AliceSW novel.
+- Must remain independent and unchanged in purpose.
+
+**AI EPUB exporter/downloader**
+- Saves only AliceSW novels translated by the app's AI translation feature.
+- Must not become a generic replacement for native downloads.
+- Must not save the original Chinese novel under the AI identity unless that is explicitly part of the translated EPUB's required source metadata.
+
+### 5.2 Required AI download experience
+
+- Export successful AI-translated chapters into an EPUB.
+- Save the EPUB as a novel in QuickNovel's existing Downloads page/library.
+- Open and read it using the normal QuickNovel reader.
+- Show a visible `AI` tag beside the AI-translated novel title.
+- Keep AI identity/source metadata distinguishable from ordinary downloads.
+- Never apply the AI tag to normal/native downloads.
+- Avoid duplicate entries for the same AI-translated novel.
+
+### 5.3 Cumulative export — approved Option A
+
+The user approved cumulative exports.
+
+Example:
+- Export chapters 1–50.
+- Later export chapters 51–100.
+- The same AI novel should now contain chapters 1–100.
+
+Requirements:
+1. Merge new exports into the same AI novel.
+2. Reuse valid previously saved translations.
+3. Overlapping ranges must not create duplicate chapters.
+4. Do not erase valid saved chapters when adding a new range.
+5. Preserve original source chapter indexes and order.
+6. Support partial and non-contiguous exports.
+7. Distinguish the full source chapter count from the number of chapters actually saved in the EPUB.
+8. Restore checkpoints and export state after app restart/process death.
+9. Avoid duplicate novel entries.
+10. Keep metadata, titles, chapter indexes, and AI tag consistent.
+11. Handle failed, cancelled, and repeated exports safely.
+12. Do not mark missing chapters as saved merely because a later source index exists.
+13. Do not treat a partially translated chapter as a valid completed export.
+
+### 5.4 Existing implementation requiring verification
+
+The latest known implementation batch includes:
+- Separating full source chapter count from actual saved EPUB section count.
+- Restoring original zero-based chapter indexes from checkpoint names such as `ai_translated_<index>.txt`.
+- Reader-side AI EPUB validation using actual EPUB section count.
+- AI tag in Downloads list/grid for the dedicated AI import source.
 - AliceSW-only guard on the reader-side AI EPUB save path.
-- Unit test for non-contiguous checkpoint index parsing/restoration.
-- SHA-256-derived stable identity in place of collision-prone `String.hashCode()` for AliceSW export work identity and fallback novel identity.
+- A unit test for non-contiguous source indexes.
+- SHA-256-derived identity replacing collision-prone `String.hashCode()` for work/fallback novel identity.
 
-Commits in that implementation batch:
-- `4202c214faa742c14177ea9067ec7c3d9e7fcbe4`
-- `21995d0d69066320666de3fe5d50a2e3b1cf5dac`
-- `21b692876ee8a74689bf8dcec70b8b9e039b65cc`
-- `15d69e465517dc0cc01e3609b8451532c7dc932c`
+These changes are committed, but the last known relevant GitHub Actions run was cancelled and produced no artifacts. Do not describe the exporter as fully build-verified or runtime-verified until a successful current workflow and behavioral checks confirm it.
 
-## 3. Protected systems — do not touch without explicit approval
+## 6. General app audit — priority 3
 
-| System | Current user-reported status | Rule |
-|---|---|---|
-| AliceSW provider: catalogue, search, book metadata, chapter fetching | Working as intended after prior fixes | Freeze; only change if explicitly requested or a proven dependency requires it |
-| AliceSW native Chinese downloader | Already works and downloads original Chinese novels | Absolutely keep separate from AI EPUB flow |
-| WTR-Lab login, embedded browser/session, catalogue, AI/web chapters | Working features; magic-link issue was shelved | Do not touch |
-| Existing non-AI translation providers/framework | Must remain functional | No replacement/refactor without explicit approval |
-| Normal QuickNovel Downloads and reader behavior | Existing app functionality | Reuse and preserve; do not regress |
+After AI translation and AI EPUB behavior have been verified and stabilized, conduct a broad audit.
 
-A protected system is not immune from testing. Run regression checks when a change could affect it, but do not modify it just to “clean it up”.
+Inspect:
+- Crashes, exceptions, and ANRs.
+- UI responsiveness and main-thread blocking.
+- Memory and CPU usage.
+- Background work, cancellation, and lifecycle handling.
+- Navigation and screen transitions.
+- Reader stability and chapter state.
+- Downloads, library persistence, and file handling.
+- Data restoration after app restart/process death.
+- Network failure and retry behavior.
+- Loading, empty, error, and completion states.
+- Dark/light themes and small-screen layouts.
+- Long titles, scrolling, keyboard behavior, and accessibility.
+- Battery/network usage and unnecessary repeated work.
+- Regressions to existing QuickNovel features.
 
-## 4. Current branch and verification snapshot
+Fix confirmed defects within the approved scope. Do not treat a general audit as permission to refactor the frozen WTR-Lab integration or unrelated working systems.
 
-Snapshot date: **2026-12-21**. This must be refreshed by the next agent before relying on it.
+## 7. Future goals — not current authorization
+
+These are future possibilities, not active implementation tasks unless the user explicitly prioritizes and approves them.
+
+- Add more AI translation models beyond the four currently implemented.
+- Continue improving translation speed and quality after reliability is established.
+- Improve translation recovery and usability based on real testing.
+- Repair WTR-Lab search in a separate isolated task.
+- Improve AliceSW browsing/reading performance only when current evidence shows a real issue.
+- Consider additional reading, translation, or download features after current priorities are stable.
+
+Future goals must never be treated as permission to start work automatically.
+
+## 8. Required implementation, review, and testing workflow
+
+Every code task must follow this complete workflow.
+
+### Phase A — establish the baseline
+1. Read this bible from the current branch.
+2. Verify branch and HEAD SHA.
+3. Inspect recent commits and current working-tree/repository state.
+4. Read relevant source, tests, build files, and workflows.
+5. Reproduce the reported issue where possible.
+6. Identify protected systems and shared dependencies that could be affected.
+
+### Phase B — investigate and plan
+1. Trace the relevant behavior end-to-end.
+2. Identify root cause rather than guessing from symptoms.
+3. Look for related mistakes, oversights, edge cases, and UX problems.
+4. Define the smallest safe change set.
+5. Identify regression tests and build/runtime checks before editing.
+6. If the solution requires changing a protected system or expanding scope, stop and ask.
+
+### Phase C — implement and fix
+1. Implement the requested behavior.
+2. Fix confirmed defects discovered during the investigation when they are within scope.
+3. Add/update tests for important logic and previously failing cases.
+4. Preserve established architecture and existing working behavior.
+5. Keep code, state, and user-visible progress consistent.
+6. Do not leave known in-scope defects knowingly unfixed merely to finish faster.
+
+### Phase D — audit the changes
+Before committing:
+- Review the entire diff, not only the main file.
+- Inspect all changed call sites and shared interfaces.
+- Check null/empty/error cases and boundary conditions.
+- Check duplicate requests, races, cancellation, retries, and stale state.
+- Check persistence and restoration.
+- Check chapter ordering, metadata, and identity mapping where relevant.
+- Check resource/lifecycle handling and background work.
+- Check performance, memory, and UI-thread behavior.
+- Check small-screen layouts, themes, long titles, and accessibility.
+- Check that protected integrations and existing translators were not modified accidentally.
+- Remove temporary debug code and never leave secrets in the repository.
+- Fix issues found in this review if they are within scope; otherwise document and ask before proceeding.
+
+### Phase E — verification
+Run the most relevant checks available:
+1. Focused unit tests.
+2. Related module tests.
+3. Static analysis/lint where configured.
+4. Correct Android build variant/workflow for the target branch.
+5. Integration/runtime checks for the changed feature.
+6. Device/emulator testing when available.
+7. Regression checks for nearby working features.
+
+If a check fails:
+- Inspect the actual failure and logs.
+- Determine whether it is caused by the change, pre-existing code, environment, or infrastructure.
+- Fix in-scope code defects and rerun the necessary checks.
+- Do not hide, bypass, or mislabel a real failure.
+- If the environment prevents verification, state exactly what could not be tested.
+
+A commit being created, pushed, or queued does not mean tests/build passed. A successful build does not prove runtime behavior.
+
+### Phase F — commit and maintain the bible
+- Keep related code and test changes together where practical.
+- Update the relevant status/backlog and Change log in this file in the same commit as every code/test/build-configuration change.
+- Record exact tests, commands/results where useful, workflow status, artifact status, and limitations.
+- Do not claim a code fix was tested if only the documentation was updated.
+
+### Phase G — final report to the user (required)
+
+After implementation, provide a concise but substantive report containing:
+
+1. **What changed:** files/features and user-visible behavior.
+2. **What was found:** mistakes, oversights, root causes, and risks discovered during review.
+3. **What was fixed:** the actual fixes applied, including related in-scope fixes.
+4. **Tests:** exact relevant tests/checks and pass/fail/not-run status.
+5. **Build status:** whether the correct GitHub Actions workflow was queued, running, successful, failed, or cancelled.
+6. **Artifact:** whether an APK was actually produced; provide its verified artifact/download link only if it exists.
+7. **Remaining issues:** anything unverified, blocked, or requiring user/device testing.
+8. **GitHub links:** provide the commit link and a direct GitHub Actions run/build-status link for the relevant commit. If no workflow ran, provide the repository Actions page and explicitly say no run was triggered/found. Never invent a run URL or claim a build passed based only on a commit.
+
+The user expects this review-and-fix workflow as the normal standard, not as an optional extra.
+
+## 9. Current branch and verification snapshot
+
+Snapshot date: **2026-12-21**. Refresh from GitHub before relying on it.
 
 - Branch: `feature/ai-translation-modes`
-- Latest branch HEAD at snapshot: `040b770c4382cdf57df7bb1827d1821cdbfc9dcc` (documentation-only commit updating this file).
-- Latest application-code commit in the current AI EPUB batch: `15d69e465517dc0cc01e3609b8451532c7dc932c`.
-- GitHub Actions workflow run `50781170596` (AliceSW provider build) ended with **cancelled**, not success.
+- Branch HEAD observed during this bible update: `3abcab6ab38f88b446dfe1ccf03d6f0e8d1fd225`.
+- This HEAD is a documentation-only project-bible commit.
+- Latest known AI EPUB application-code commit in the recorded implementation batch: `15d69e465517dc0cc01e3609b8451532c7dc932c`.
+- GitHub Actions run `50781170596` (AliceSW provider build) ended **cancelled**.
 - That run produced **zero artifacts**.
-- Therefore, the latest AI EPUB application changes are committed, but the associated build/test workflow is **not verified successful**. Do not tell the user an APK is ready.
-- Physical device/emulator verification has not been performed for this batch.
-- The existing unit test was added, but its successful execution is not established by the cancelled workflow. Verify it independently in the next work session.
-- The current code's actual state may have moved since this snapshot; always inspect current GitHub branch/HEAD and Actions before building or changing anything.
+- Therefore, the latest AI EPUB implementation batch is not confirmed by a successful build from that recorded run.
+- Physical device/emulator verification for that batch has not been established.
+- The AI chapter 1 fix has not yet been retested by the user.
+- The branch may have changed since this snapshot. Always inspect current HEAD and current Actions state before new implementation or reporting.
 
-## 5. Outstanding work and verification backlog
+Useful links:
+- Branch: https://github.com/Karim8826/QuickNovel/tree/feature/ai-translation-modes
+- Project bible: https://github.com/Karim8826/QuickNovel/blob/feature/ai-translation-modes/AGENTS.md
+- Actions for this branch: https://github.com/Karim8826/QuickNovel/actions?query=branch%3Afeature%2Fai-translation-modes
+- Recorded cancelled workflow run: https://github.com/Karim8826/QuickNovel/actions/runs/50781170596
 
-These are open validation tasks, not proof that every item is currently defective. Reproduce each issue against current HEAD before changing code. Fix confirmed defects rather than merely documenting them.
+## 10. Current status and prioritized backlog
 
-### P0 — verify the latest AI EPUB implementation
-1. Run the relevant unit tests, including the AI EPUB checkpoint-index test. Record exact command and outcome.
-2. Run the correct Android build workflow for the current branch. Diagnose failures; do not treat cancellation as success.
-3. Confirm an installable APK artifact exists, download it only if the workflow actually produced it, and verify its exact artifact name/link.
-4. Inspect the complete diff and current call sites for all commits listed above. Check metadata, source-index mapping, EPUB section counts, identity generation, and import-source tagging.
-5. Test on a real device or emulator if available. If unavailable, state that explicitly rather than claiming UI/runtime verification.
+These are outstanding verification tasks, not proof that every item is currently defective. Reproduce issues against current HEAD before changing code.
 
-### P0 — end-to-end cumulative AI EPUB behavior
-Test using one AliceSW novel and verify:
-- Export chapters 1–50 -> one AI entry appears in Downloads with an AI tag and opens in the normal reader.
-- Export chapters 51–100 -> the same entry is updated; it contains chapters 1–100 in correct source order.
-- Export an overlapping range (for example 40–60) -> valid existing chapters are reused; no duplicate chapters or novel entries appear.
-- Export a non-contiguous range -> original source chapter indexes remain correct; no false contiguous-index assumptions.
-- Close/restart the app between exports -> saved translations/checkpoints restore correctly.
-- Cancel an export, retry it, and submit a duplicate export request -> behavior is safe, visible, and deterministic.
-- A failed/incomplete translation is not included as a successful chapter.
-- Full source chapter count, actual saved EPUB section count, chapter titles, novel metadata, and AI tag remain consistent.
-- Native Chinese download of the same AliceSW novel still works independently and is not overwritten or mislabeled.
-- A normal non-AI downloaded novel remains unchanged and has no AI tag.
+### Priority 1 — AI translation
+- [ ] Reproduce and verify the chapter 1 fix; user has not retested it.
+- [ ] Test all four implemented models.
+- [ ] Verify complete Chinese-to-English coverage, including mixed-language chapters.
+- [ ] Detect missing, duplicated, reordered, or truncated batches.
+- [ ] Verify retry/backoff and meaningful recovery from repeated failures.
+- [ ] Verify multiple keys per model, persistence, status reporting, and quota handling.
+- [ ] Measure translation speed, memory, CPU, and reader responsiveness.
+- [ ] Verify interruption, cancellation, app restart, and resume.
+- [ ] Confirm existing non-AI translators still work.
 
-### P1 — AI translation quality, reliability, and performance
-1. Reproduce and diagnose the previously reported chapter-specific failure (chapter 2 succeeded while chapter 1 repeatedly failed). Capture sanitized error categories and request/response behavior; never log API keys or private content unnecessarily.
-2. Check for untranslated Chinese fragments in otherwise English chapters, missing translation batches, dropped paragraphs, duplicated output, reordered sections, malformed HTML/markup, and truncation.
-3. Verify retry behavior: transient network/provider errors, quota/rate-limit errors, invalid keys, malformed model output, and permanent input errors should not all follow the same retry path.
-4. Measure translation time and memory/CPU impact before optimizing. Evaluate bounded parallelism only with provider limits and correct chapter/batch ordering.
-5. Verify multiple keys for the same model: add/remove, persistence, active/exhausted/limited state, key selection, quota recovery, and safe fallback. Do not implement cross-model auto-switching unless user approves.
-6. Confirm all existing non-AI translators still work after any AI translation change.
-7. Test offline/poor network, app backgrounding, process death, cancellation, and resumption.
+### Priority 2 — AI EPUB exporter
+- [ ] Run the relevant unit tests, including non-contiguous checkpoint-index restoration.
+- [ ] Run the correct Android build workflow on current HEAD and diagnose failures.
+- [ ] Verify an APK artifact exists before offering a download link.
+- [ ] Export chapters 1–50 and verify one AI entry appears in Downloads.
+- [ ] Export chapters 51–100 and verify the same entry contains chapters 1–100 in correct order.
+- [ ] Export overlapping ranges and verify no duplicate chapters or entries.
+- [ ] Export non-contiguous ranges and verify original source indexes.
+- [ ] Restart the app between exports and verify restoration.
+- [ ] Test cancellation, retry, duplicate export requests, and partial failures.
+- [ ] Verify normal reader compatibility and AI tag behavior.
+- [ ] Verify native Chinese download remains independent and unchanged.
+- [ ] Verify ordinary downloads are not mislabeled as AI.
 
-### P1 — UI and user experience
-- Check AI model selection and key-management settings on small screens.
-- Verify key status labels are accurate and update after quota/rate-limit responses.
-- Verify loading/progress/error/retry states are clear and do not freeze the reader.
-- Check Downloads list and grid layouts, AI tag visibility, long titles, dark/light themes, accessibility, and scrolling.
-- Ensure no heavy translation or EPUB work blocks the main thread.
+### Priority 3 — general app audit
+- [ ] Review crashes, ANRs, memory/CPU, UI responsiveness, and background work.
+- [ ] Review navigation, reader, downloads, persistence, and error states.
+- [ ] Review small-screen UI, themes, long titles, scrolling, and accessibility.
+- [ ] Regression-test existing working features affected by shared changes.
 
-### Deferred / do not start without user instruction
-- WTR-Lab magic-link sign-in repair or session redesign.
-- Changes to WTR-Lab embedded browser, cookies, catalogue, or AI chapter source behavior.
-- AliceSW catalogue/search/chapter-fetch performance rewrites or other provider refactors.
-- Any replacement of existing translation providers.
-- Automatic switching between different AI models.
-- New downloader architecture that duplicates QuickNovel's native download system.
+### Deferred WTR-Lab task
+- [ ] Fix WTR-Lab search only, in a separate isolated task.
+- [ ] Do not modify any other WTR-Lab functionality.
+- [ ] Regression-test the protected WTR-Lab features after the search fix.
 
-## 6. Required workflow for every task
+## 11. Change log
 
-1. Read this file and inspect the current branch/HEAD.
-2. Confirm the user's requested scope and identify protected systems that could be affected.
-3. Trace the relevant app flow end-to-end before coding.
-4. Identify risks and define the smallest safe change set.
-5. Implement the requested work and fix defects discovered during investigation.
-6. Add/update tests for parsing, range math, metadata, persistence, merging, and state restoration as applicable.
-7. Review the full diff, including this file's updated status and Change log.
-8. Run tests/build and inspect workflow jobs/artifacts. If something fails, diagnose and fix it; do not hide or work around a real failure.
-9. Update the status/backlog and Change log with exact outcomes in the same commit as code changes.
-10. Report the commit, changed behavior, tests/build status, artifact status, and remaining limitations. Never call pending checks complete.
-
-## 7. Change log
-
-### 2026-12-21 — Expanded project bible and handover
-- Expanded this file from a short coding-rules document into the project's main handover: project history, working feature boundaries, protected systems, user requirements, active AI EPUB work, current verification state, and prioritized test backlog.
-- Added mandatory startup instructions so every new agent must locate and read this file before work.
-- Made continuous maintenance mandatory: agents must update the relevant status/backlog and add a Change log entry whenever code, tests, configuration, behavior, requirements, or verification status changes. Code changes and their log update must be in the same commit.
-- Verified current branch HEAD: `040b770c4382cdf57df7bb1827d1821cdbfc9dcc`.
-- Verified Actions run `50781170596` ended **cancelled** and returned zero artifacts. Latest AI EPUB application changes therefore remain unverified by that workflow.
+### 2026-12-21 — User-approved project bible finalized
+- Incorporated the user's explicit review decisions:
+  - Keep the four currently implemented AI models for now, while allowing additional models to be added later.
+  - Priority order: AI translation first, AI EPUB exporter second, general app audit third.
+  - Freeze WTR-Lab completely except for its search function.
+  - Keep future goals in a separate section.
+- Clarified the end goal: a stable, smooth QuickNovel app with reliable AliceSW and WTR-Lab reading, complete AI translation, and persistent AI-translated downloads.
+- Added explicit requirements to inspect for mistakes and oversights, fix confirmed in-scope defects, review the complete diff, and test for regressions before considering work complete.
+- Added the user's normal final-report requirements: what changed, what was found, what was fixed, test/build outcomes, remaining issues, commit link, direct GitHub Actions build-status link, and verified APK artifact link when available.
+- Added explicit guidance for cancelled/failed/no-run workflows and prohibited invented build/artifact links.
+- Updated the WTR-Lab rule from the older broad freeze wording to the user's precise current instruction: no WTR-Lab changes other than isolated search repair.
 - No application code was changed in this documentation-only update.
 
-### 2026-12-21 — AI EPUB cumulative download and identity work
+### 2026-12-21 — Earlier project bible and handover
+- Expanded the prior short coding-rules document into a project handover with project history, protected systems, user requirements, AI EPUB implementation notes, verification snapshot, and prioritized backlog.
+- Recorded the then-known Actions run `50781170596` as cancelled with zero artifacts.
+- Recorded that AI EPUB runtime behavior and the chapter 1 translation fix still required verification.
+
+### 2026-12-21 — AI EPUB cumulative download and identity implementation batch
 - Added cumulative AI EPUB handling so later chapter ranges are intended to merge with existing saved chapter checkpoints for the same AliceSW novel.
 - Updated download-state restoration to read original zero-based chapter indexes from AI checkpoint filenames rather than assuming saved chapters form a continuous range starting at zero.
-- Separated source chapter count from actual EPUB section count in AI EPUB metadata, including the full source chapter count when the user exports only a partial range.
-- Updated reader-side AI EPUB cache validation to use the EPUB section count rather than the highest source chapter index.
+- Separated source chapter count from actual EPUB section count in AI EPUB metadata.
+- Updated reader-side AI EPUB cache validation to use EPUB section count rather than the highest source chapter index.
 - Added an AI title marker to the Downloads list and grid for the dedicated AI import source.
 - Restricted the reader-side AI EPUB save path to AliceSW novels.
 - Added a unit test for restoration of non-contiguous source chapter indexes.
 - Replaced URL `String.hashCode()` use for AliceSW export work identity and fallback translation identity with a truncated SHA-256 digest.
-- Commits in this work batch: `4202c214faa742c14177ea9067ec7c3d9e7fcbe4`, `21995d0d69066320666de3fe5d50a2e3b1cf5dac`, `21b692876ee8a74689bf8dcec70b8b9e039b65cc`, `15d69e465517dc0cc01e3609b8451532c7dc932c`.
-- Verification: GitHub Actions run `50781170596` was subsequently confirmed **cancelled** with zero artifacts. Build/test success, live AliceSW smoke test, and APK artifact are **not confirmed**.
-- Runtime verification on a physical Android device/emulator has not been performed in this work batch.
+- Commits in this work batch:
+  - `4202c214faa742c14177ea9067ec7c3d9e7fcbe4`
+  - `21995d0d69066320666de3fe5d50a2e3b1cf5dac`
+  - `21b692876ee8a74689bf8dcec70b8b9e039b65cc`
+  - `15d69e465517dc0cc01e3609b8451532c7dc932c`
+- Verification recorded at the time: Actions run `50781170596` was cancelled with zero artifacts. Successful build/test, live AliceSW smoke test, APK artifact, and physical-device/emulator runtime verification were not confirmed.
