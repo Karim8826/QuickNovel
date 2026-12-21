@@ -21,7 +21,7 @@ internal object AiProviderErrorClassifier {
      */
     fun isRequestTooLarge(responseBody: String): Boolean {
         val body = responseBody.lowercase()
-        return Regex("""["']?code["']?\\s*:\\s*3006""").containsMatchIn(body) ||
+        return Regex("""["']?code["']?\s*:\s*3006""").containsMatchIn(body) ||
             body.contains("request too large") ||
             body.contains("payload too large") ||
             body.contains("request entity too large") ||
