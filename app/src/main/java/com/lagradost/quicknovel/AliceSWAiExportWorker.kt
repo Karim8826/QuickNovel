@@ -34,6 +34,7 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
+import java.security.MessageDigest
 
 /** Persistent, resumable batch translation. Chapter checkpoints survive worker/process restarts. */
 class AliceSWAiExportWorker(
@@ -49,8 +50,14 @@ class AliceSWAiExportWorker(
         private const val TAG = "alicesw-ai-epub"
         private const val MAX_COVER_BYTES = 15 * 1024 * 1024
 
+        private fun stableBookKey(bookUrl: String): String =
+            MessageDigest.getInstance("SHA-256")
+                .digest(bookUrl.toByteArray(Charsets.UTF_8))
+                .take(12)
+                .joinToString("") { byte -> "%02x".format(byte) }
+
         fun uniqueWorkName(bookUrl: String, startIndex: Int, endExclusive: Int): String =
-            "alicesw-ai-epub-${bookUrl.hashCode().toUInt().toString(16)}-$startIndex-$endExclusive"
+            "alicesw-ai-epub-${stableBookKey(bookUrl)}-$startIndex-$endExclusive"
 
         fun enqueue(context: Context, bookUrl: String, startIndex: Int, endExclusive: Int) {
             val request = OneTimeWorkRequestBuilder<AliceSWAiExportWorker>()
@@ -94,7 +101,7 @@ class AliceSWAiExportWorker(
             val start = startIndex.coerceAtMost(book.chapters.size)
             if (start >= end) throw IllegalArgumentException("The selected chapter range is empty.")
             val selected = start until end
-            val bookId = Regex("/books/(\\d+)").find(bookUrl)?.groupValues?.get(1) ?: bookUrl.hashCode().toString()
+            val bookId = Regex("/books/(\\d+)").find(bookUrl)?.groupValues?.get(1) ?: stableBookKey(bookUrl)
             val translator = AiTranslationManager(applicationContext)
             updateForeground(book.title, "Preparing ${selected.count()} chapters", 0, selected.count())
 
