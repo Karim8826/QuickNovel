@@ -4,6 +4,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AiProviderErrorClassifierTest {
+
+    @Test
+    fun onlyExplicitRequestSizeErrorsAreEligibleForBatchSplitting() {
+        assertEquals(true, AiProviderErrorClassifier.isRequestTooLarge("""{"error":{"code":3006}}"""))
+        assertEquals(true, AiProviderErrorClassifier.isRequestTooLarge("""{"message":"Request payload too large"}"""))
+        assertEquals(true, AiProviderErrorClassifier.isRequestTooLarge("""{"message":"maximum context length exceeded"}"""))
+        assertEquals(false, AiProviderErrorClassifier.isRequestTooLarge("""{"message":"Invalid model parameter"}"""))
+        assertEquals(false, AiProviderErrorClassifier.isRequestTooLarge("""{"message":"Unauthorized"}"""))
+    }
+
     @Test
     fun cohere429IsTemporaryRateLimitNotExhaustedKey() {
         assertEquals(

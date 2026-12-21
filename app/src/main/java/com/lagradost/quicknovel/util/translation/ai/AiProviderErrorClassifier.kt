@@ -14,6 +14,24 @@ internal object AiProviderErrorClassifier {
         CAPACITY_UNAVAILABLE
     }
 
+    /**
+     * Only split a rejected request when the provider identifies a payload/context
+     * size problem. Most HTTP 400 responses are permanent request/configuration errors.
+     * HTTP 413 is unambiguously a payload-too-large response across providers.
+     */
+    fun isRequestTooLarge(responseBody: String): Boolean {
+        val body = responseBody.lowercase()
+        return Regex("""["']?code["']?\\s*:\\s*3006""").containsMatchIn(body) ||
+            body.contains("request too large") ||
+            body.contains("payload too large") ||
+            body.contains("request entity too large") ||
+            body.contains("context length") ||
+            body.contains("maximum context") ||
+            body.contains("too many tokens") ||
+            body.contains("input is too long") ||
+            body.contains("prompt is too long")
+    }
+
     fun classify429(provider: String, responseBody: String, remainingRequests: String? = null): Disposition {
         val body = responseBody.lowercase()
         return when (provider) {

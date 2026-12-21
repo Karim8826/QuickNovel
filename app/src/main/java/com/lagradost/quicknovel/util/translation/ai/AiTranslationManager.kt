@@ -125,6 +125,10 @@ class AiTranslationManager(context: Context) {
         // selected credential is eligible; in automatic mode, healthy same-provider keys
         // are distributed across batches and used as local fallbacks.
         val providerKeys = if (autoRotationEnabled) usableProviderKeys else listOfNotNull(apiKey)
+        // A validated completed translation is local data. Return it even when every key
+        // is missing, invalid, or quota-exhausted; opening an already translated chapter
+        // must not require another provider request.
+        if (cachedBeforeAnalysis != null && providerKeys.isEmpty()) return cachedBeforeAnalysis
         if (providerKeys.isEmpty()) {
             throw IllegalStateException(
                 if (orderedProviderKeys.isEmpty()) "Add an API key for this AI model in settings."
@@ -297,10 +301,11 @@ class AiTranslationManager(context: Context) {
     }
 
     /**
-     * Translate one batch. If the provider rejects a large request with HTTP 400,
-     * recursively split it so one troublesome/oversized group cannot discard an
-     * otherwise translatable chapter. Successful sub-batches are checkpointed by
-     * the caller only after the complete original batch has been recovered.
+     * Translate one batch. If the provider explicitly reports an oversized request
+     * (HTTP 413, or a size/context-specific HTTP 400), recursively split it so one
+     * oversized group cannot discard an otherwise translatable chapter. Unrelated
+     * malformed-request errors are surfaced without pointless splitting. Successful
+     * sub-batches are checkpointed by the caller only after the complete batch recovers.
      */
     private suspend fun translateBatchWithRecovery(
         batch: List<Pair<Int, String>>,
@@ -915,7 +920,7 @@ class AiTranslationManager(context: Context) {
         // A successful HTTP response can still contain truncated/invalid JSON. Retry
         // only that response-format failure, preserving completed batch checkpoints.
         private const val MAX_RESPONSE_FORMAT_RETRIES = 2
-        // At most 16 -> 8 -> 4 -> 2 -> 1 chunks on a provider HTTP 400.
+        // At most 16 -> 8 -> 4 -> 2 -> 1 chunks for explicit request-size failures.
         private const val MAX_BATCH_SPLIT_DEPTH = 4
         private const val CONNECT_TIMEOUT_MS = 15000
         private const val READ_TIMEOUT_MS = 120000

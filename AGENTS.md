@@ -423,14 +423,14 @@ The user expects this review-and-fix workflow as the normal standard, not as an 
 Snapshot date: **2026-12-21**. Refresh from GitHub before relying on it.
 
 - Branch: `feature/ai-translation-modes`
-- Branch HEAD observed during this bible update: `3abcab6ab38f88b446dfe1ccf03d6f0e8d1fd225`.
-- This HEAD is a documentation-only project-bible commit.
-- Latest known AI EPUB application-code commit in the recorded implementation batch: `15d69e465517dc0cc01e3609b8451532c7dc932c`.
-- GitHub Actions run `50781170596` (AliceSW provider build) ended **cancelled**.
-- That run produced **zero artifacts**.
-- Therefore, the latest AI EPUB implementation batch is not confirmed by a successful build from that recorded run.
-- Physical device/emulator verification for that batch has not been established.
-- The AI chapter 1 fix has not yet been retested by the user.
+- Branch HEAD before this review-fix commit: `1e8ea3f43bf752c541a2e301e7f9d80c926a5c3e`.
+- Latest completed AI translation workflow before this review-fix commit: run `50862866905`, conclusion **success**.
+- The run passed JVM unit tests, built the debug APK, uploaded the artifact, and passed the AliceSW live API/rendered-reader smoke test.
+- Verified artifact: `quicknovel-ai-translation-debug`, artifact ID `17464993654`, size 63,903,660 bytes, not expired at snapshot time.
+- The chapter 1 fix has not yet been retested by the user.
+- Real translation through all four providers has not been verified with the user's own credentials.
+- No physical-device/emulator runtime test has been established.
+- This snapshot will be refreshed again after the current review fixes are committed and their workflow finishes.
 - The branch may have changed since this snapshot. Always inspect current HEAD and current Actions state before new implementation or reporting.
 
 Useful links:
@@ -451,6 +451,8 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Detect missing, duplicated, reordered, or truncated batches.
 - [ ] Verify retry/backoff and meaningful recovery from repeated failures.
 - [ ] Verify output-limit and repeated malformed-response batch splitting against the four live model APIs.
+- [x] Correct request-size recovery: split explicit HTTP 413 and size-specific HTTP 400 responses; do not recursively split unrelated HTTP 400 configuration errors. Unit coverage added; build verification pending.
+- [x] Correct offline cache behavior: allow a validated completed translation to open when no usable provider key remains. Build verification pending.
 - [ ] Verify Cloudflare automatic quota failover across different Account IDs and no failover between keys sharing the same Account ID.
 - [ ] Verify multiple keys per model, persistence, status reporting, and quota handling.
 - [ ] Measure translation speed, memory, CPU, and reader responsiveness.
@@ -483,6 +485,16 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Regression-test the protected WTR-Lab features after the search fix.
 
 ## 11. Change log
+
+### 2026-12-21 — Deep AI translation audit and recovery fixes
+- Reviewed the latest AI translation implementation and current provider API documentation for Gemini, Cohere, Groq, and Cloudflare Workers AI.
+- Found that request recovery split only HTTP 400 responses, while Cloudflare documents request-too-large as HTTP 413. The previous behavior also split unrelated HTTP 400 errors, wasting retries on permanent request/configuration failures.
+- Added a request-size classifier. Explicit HTTP 413 responses and size/context-specific HTTP 400 responses are now eligible for recursive batch splitting; unrelated HTTP 400 responses fail directly. Added unit coverage for size-specific and non-size-specific examples.
+- Found that a validated completed translation cache could still be blocked by the no-usable-API-key guard. Cached chapters now remain readable offline when all keys are missing, invalid, or exhausted; uncached translation still requires a usable key.
+- Latest pre-fix verification: run `50862866905` succeeded (JVM tests, debug APK build/upload, AliceSW live API/rendered-reader smoke test). Artifact `17464993654` was verified. The current review-fix build is pending.
+- Research note: Gemini recommends bounded exponential backoff for transient 408/429/5xx/network failures and not retrying permanent 400/401 errors; Cohere exposes explicit completion/output-limit/error finish reasons; Cloudflare identifies request-too-large (3006/413), account daily allocation (3036/429), and temporary capacity (3040/429). These distinctions inform the request/retry handling and future provider test matrix.
+- Remaining provider-specific verification: actual translation with user keys, all four model paths, output truncation, account-level quota/failover, retry-after behavior, and chapter 1.
+- No WTR-Lab files or AliceSW source-provider implementation were changed.
 
 ### 2026-12-21 — AI translation cache integrity audit
 - Further hardened Cloudflare multi-key handling: quota-exhausted status now applies to every saved token paired with the same Account ID, and resetting one token's status resets the account group. Automatic fallback tracks attempted Account IDs so it never retries a second token for an already exhausted account.
