@@ -446,7 +446,8 @@ These are outstanding verification tasks, not proof that every item is currently
 ### Priority 1 — AI translation
 - [ ] Reproduce and verify the chapter 1 fix; user has not retested it.
 - [ ] Test all four implemented models.
-- [x] Fix a confirmed cache-integrity oversight: complete and partial AI translation caches now reject chunks that still contain obvious untranslated source-language text; invalid partial chunks are cleared for retry while valid checkpoints are retained. Regression tests added; workflow verification pending.\n- [ ] Verify complete Chinese-to-English coverage, including mixed-language chapters.
+- [x] Fix a confirmed cache-integrity oversight: complete and partial AI translation caches now reject chunks that still contain obvious untranslated source-language text; invalid partial chunks are cleared for retry while valid checkpoints are retained. Regression tests added; workflow verification pending.
+- [ ] Verify complete Chinese-to-English coverage, including mixed-language chapters.
 - [ ] Detect missing, duplicated, reordered, or truncated batches.
 - [ ] Verify retry/backoff and meaningful recovery from repeated failures.
 - [ ] Verify multiple keys per model, persistence, status reporting, and quota handling.
@@ -480,6 +481,16 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Regression-test the protected WTR-Lab features after the search fix.
 
 ## 11. Change log
+
+### 2026-12-21 — AI translation cache integrity audit
+- Found a confirmed completeness gap: complete translation-cache validation checked only paragraph count and non-empty output, so a cached translation containing substantial untranslated Chinese could be returned as successful.
+- Found a related checkpoint issue: partial-cache loading retained non-empty but untranslated chunks. The final chapter integrity check then failed, but those bad chunks remained checkpointed and would be reused on retry, preventing recovery.
+- Updated full-cache validation to apply the source/target-language integrity check before accepting cached translations.
+- Updated partial-cache restoration to invalidate only blank or obviously untranslated chunks, preserving valid completed chunks so retries can translate missing/incomplete portions. Incompatible checkpoint shapes are still rejected.
+- Added regression tests for full-cache rejection, short proper-name tolerance, valid Chinese target-language output, selective partial-checkpoint invalidation, and mismatched checkpoint shape.
+- No WTR-Lab or AliceSW source-provider code was changed.
+- A first follow-up review caught malformed escaped newline characters in two function declarations before the build completed; these declarations were corrected in the next commit. The resulting build run must be checked before declaring this batch verified.
+
 
 ### 2026-12-21 — User-approved project bible finalized
 - Incorporated the user's explicit review decisions:

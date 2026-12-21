@@ -765,7 +765,12 @@ class AiTranslationManager(context: Context) {
         }
     }
 
-    private fun readCached(\n        file: File,\n        sourceParagraphs: List<String>,\n        from: String,\n        to: String\n    ): List<String>? {
+    private fun readCached(
+        file: File,
+        sourceParagraphs: List<String>,
+        from: String,
+        to: String
+    ): List<String>? {
         return try {
             if (!file.exists()) null
             else {
@@ -787,7 +792,12 @@ class AiTranslationManager(context: Context) {
         }
     }
 
-    private fun readPartialCache(\n        file: File,\n        sourceChunks: List<String>,\n        from: String,\n        to: String\n    ): MutableList<String?>? = try {
+    private fun readPartialCache(
+        file: File,
+        sourceChunks: List<String>,
+        from: String,
+        to: String
+    ): MutableList<String?>? = try {
         if (!file.exists()) null else {
             val node = DataStore.mapper.readTree(file)
             if (!node.isArray || node.size() != sourceChunks.size) null
