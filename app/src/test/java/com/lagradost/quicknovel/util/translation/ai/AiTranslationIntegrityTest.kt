@@ -31,6 +31,49 @@ class AiTranslationIntegrityTest {
     }
 
     @Test
+    fun fullCacheRejectsUntranslatedChineseButAllowsShortProperNames() {
+        assertFalse(
+            AiTranslationIntegrity.isValidCachedTranslation(
+                listOf("Chinese source"), listOf("English translation with 未翻译的句子"), "zh", "en"
+            )
+        )
+        assertTrue(
+            AiTranslationIntegrity.isValidCachedTranslation(
+                listOf("Chinese source"), listOf("Li Wei and 小龙 entered the room."), "zh", "en"
+            )
+        )
+        assertTrue(
+            AiTranslationIntegrity.isValidCachedTranslation(
+                listOf("Japanese source"), listOf("这是合法的中文翻译内容。"), "ja", "zh"
+            )
+        )
+    }
+
+    @Test
+    fun partialCacheInvalidatesOnlyIncompleteSourceLanguageChunks() {
+        val sanitized = AiTranslationIntegrity.sanitizePartialTranslationCache(
+            sourceChunks = listOf("first source", "second source", "third source"),
+            translatedChunks = listOf("First translated.", "Still untranslated 这段没有翻译", ""),
+            sourceLanguage = "zh",
+            targetLanguage = "en"
+        )
+        assertEquals(listOf("First translated.", null, null), sanitized)
+    }
+
+    @Test
+    fun partialCacheRejectsMismatchedCheckpointShape() {
+        assertEquals(
+            null,
+            AiTranslationIntegrity.sanitizePartialTranslationCache(
+                listOf("source one", "source two"),
+                listOf("translated"),
+                "zh",
+                "en"
+            )
+        )
+    }
+
+    @Test
     fun splitterPreservesEveryCharacterAndSurrogatePair() {
         val source = ("alpha 😀 beta ").repeat(80) + "終"
         val chunks = AiTranslationIntegrity.splitParagraph(source, 31)

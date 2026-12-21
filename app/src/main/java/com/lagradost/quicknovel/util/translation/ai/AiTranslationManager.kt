@@ -105,7 +105,7 @@ class AiTranslationManager(context: Context) {
         }
 
         // Cached translations stay available offline, but failed analysis remains retryable.
-        val cachedBeforeAnalysis = currentCacheFile().let { readCached(it, paragraphs) }
+        val cachedBeforeAnalysis = currentCacheFile().let { readCached(it, paragraphs, from, to) }
         QuickNovelDiagnostics.event(
             "ai_translation_cache",
             "provider=$provider model=$model chapterIndex=$chapterIndex hit=${cachedBeforeAnalysis != null}"
@@ -185,7 +185,7 @@ class AiTranslationManager(context: Context) {
             if (chapter != null && chapter < chapterIndex && chapter >= chapterIndex - 3) chapter to summary else null
         }.sortedBy { it.first }.joinToString("\n") { (index, summary) -> "Chapter $index: $summary" }
         val cacheFile = currentCacheFile()
-        readCached(cacheFile, paragraphs)?.let { return it }
+        readCached(cacheFile, paragraphs, from, to)?.let { return it }
         val partialFile = File(cacheDirectory, "${cacheFile.name.removeSuffix(".json")}.partial.json")
 
         // Split by paragraph AND within oversized paragraphs. Some providers expose a
@@ -222,7 +222,7 @@ class AiTranslationManager(context: Context) {
 
         // Checkpoints are chunk-indexed. Completed chunks survive retries, then are
         // reassembled into the original paragraph structure before returning to the reader.
-        val translated = readPartialCache(partialFile, chunks.map { it.third })
+        val translated = readPartialCache(partialFile, chunks.map { it.third }, from, to)
             ?: MutableList<String?>(chunks.size) { null }
         val glossaryText = novelContext.glossary.entries.take(MAX_GLOSSARY_ENTRIES)
             .joinToString("\n") { (source, target) -> "$source = $target" }
@@ -765,7 +765,7 @@ class AiTranslationManager(context: Context) {
         }
     }
 
-    private fun readCached(file: File, sourceParagraphs: List<String>): List<String>? {
+    private fun readCached(\n        file: File,\n        sourceParagraphs: List<String>,\n        from: String,\n        to: String\n    ): List<String>? {
         return try {
             if (!file.exists()) null
             else {
@@ -773,7 +773,7 @@ class AiTranslationManager(context: Context) {
                 if (!node.isArray) null
                 else {
                     val values = node.map { if (it.isTextual) it.asText() else return null }
-                    values.takeIf { AiTranslationIntegrity.isValidCachedTranslation(sourceParagraphs, it) }
+                    values.takeIf { AiTranslationIntegrity.isValidCachedTranslation(sourceParagraphs, it, from, to) }
                 }
             }
         } catch (error: Exception) {
@@ -787,19 +787,21 @@ class AiTranslationManager(context: Context) {
         }
     }
 
-    private fun readPartialCache(file: File, sourceChunks: List<String>): MutableList<String?>? = try {
+    private fun readPartialCache(\n        file: File,\n        sourceChunks: List<String>,\n        from: String,\n        to: String\n    ): MutableList<String?>? = try {
         if (!file.exists()) null else {
             val node = DataStore.mapper.readTree(file)
             if (!node.isArray || node.size() != sourceChunks.size) null
             else {
-                node.mapIndexed { index, value ->
+                val values = node.map { value ->
                     when {
                         value.isNull -> null
                         !value.isTextual -> return null
-                        sourceChunks[index].isNotBlank() && value.asText().isBlank() -> return null
                         else -> value.asText()
                     }
-                }.toMutableList()
+                }
+                AiTranslationIntegrity.sanitizePartialTranslationCache(
+                    sourceChunks, values, from, to
+                )
             }
         }
     } catch (error: Exception) {

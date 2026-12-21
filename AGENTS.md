@@ -446,7 +446,7 @@ These are outstanding verification tasks, not proof that every item is currently
 ### Priority 1 — AI translation
 - [ ] Reproduce and verify the chapter 1 fix; user has not retested it.
 - [ ] Test all four implemented models.
-- [ ] Verify complete Chinese-to-English coverage, including mixed-language chapters.
+- [x] Fix a confirmed cache-integrity oversight: complete and partial AI translation caches now reject chunks that still contain obvious untranslated source-language text; invalid partial chunks are cleared for retry while valid checkpoints are retained. Regression tests added; workflow verification pending.\n- [ ] Verify complete Chinese-to-English coverage, including mixed-language chapters.
 - [ ] Detect missing, duplicated, reordered, or truncated batches.
 - [ ] Verify retry/backoff and meaningful recovery from repeated failures.
 - [ ] Verify multiple keys per model, persistence, status reporting, and quota handling.

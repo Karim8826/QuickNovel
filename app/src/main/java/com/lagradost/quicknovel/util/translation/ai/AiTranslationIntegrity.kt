@@ -15,12 +15,38 @@ internal object AiTranslationIntegrity {
             .joinToString("") { "%02x".format(it) }
     }
 
-    fun isValidCachedTranslation(source: List<String>, translated: List<String>): Boolean {
+    fun isValidCachedTranslation(
+        source: List<String>,
+        translated: List<String>,
+        sourceLanguage: String = "zh",
+        targetLanguage: String = "en"
+    ): Boolean {
         if (source.size != translated.size) return false
         return source.indices.all { index ->
             if (source[index].isBlank()) translated[index] == source[index]
-            else translated[index].isNotBlank()
+            else translated[index].isNotBlank() &&
+                !containsObviousUntranslatedSource(translated[index], sourceLanguage, targetLanguage)
         }
+    }
+
+    /**
+     * Keep valid completed checkpoints but invalidate individual chunks that are blank
+     * or still contain obvious source-language text. Returning null means the checkpoint
+     * file has an incompatible shape and must be discarded entirely.
+     */
+    fun sanitizePartialTranslationCache(
+        sourceChunks: List<String>,
+        translatedChunks: List<String?>,
+        sourceLanguage: String,
+        targetLanguage: String
+    ): MutableList<String?>? {
+        if (sourceChunks.size != translatedChunks.size) return null
+        return translatedChunks.mapIndexed { index, translated ->
+            translated?.takeIf {
+                it.isNotBlank() &&
+                    !containsObviousUntranslatedSource(it, sourceLanguage, targetLanguage)
+            }
+        }.toMutableList()
     }
 
     fun splitParagraph(text: String, maxChars: Int): List<String> {
