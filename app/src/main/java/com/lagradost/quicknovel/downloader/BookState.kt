@@ -215,10 +215,14 @@ object BookState {
         val epubFile = files.localEpubFile()
         val directoryFiles = files.directoryFile().listFiles()
         if (files.apiName == AI_IMPORT_SOURCE) {
-            val savedCount = directoryFiles?.count { file ->
-                file.isFile && Regex("^ai_translated_(\\d+)\\.txt$").matches(file.name)
-            } ?: 0
-            if (savedCount > 0) out.set(0, savedCount)
+            // Restore original zero-based AliceSW indexes; partial exports must not
+            // be shifted to the beginning of the novel after an app restart.
+            out.or(AiEpubCheckpointValidator.chapterIndexes(
+                directoryFiles.orEmpty().asSequence()
+                    .filter { it.isFile }
+                    .map { it.name }
+                    .asIterable()
+            ))
             if (out.isEmpty && epubFile.exists()) out.set(0)
             return@withContext out
         }

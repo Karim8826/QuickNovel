@@ -256,8 +256,13 @@ object BookReader {
 
         val internalEpub = handle.files.localEpubFile()
 
-        val downloadedChapters =
+        // For AI EPUBs compare the number of sections, not the highest source index.
+        // A saved range 51-100 has 50 EPUB sections and source indexes 50-99.
+        val downloadedChapters = if (response.apiName == AI_IMPORT_SOURCE) {
+            ImmutableSearchResponse.epubSize(id)
+        } else {
             BookState.downloadStatus(id)?.downloadState?.totalDownloadedAfterOffset ?: 1
+        }
 
         /**
          * Re-generate the file if anything has changed,

@@ -57,6 +57,7 @@ import com.lagradost.cloudstream4.compose.circle
 import com.lagradost.cloudstream4.compose.rounded
 import com.lagradost.cloudstream4.theme.CloudStreamPreviewTheme
 import com.lagradost.quicknovel.downloader.BookDownloadStatus
+import com.lagradost.quicknovel.BookDownloader2Helper.AI_IMPORT_SOURCE
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.SlopStatus
 import com.lagradost.quicknovel.compose.animatedOutline
@@ -176,6 +177,18 @@ fun SearchListRow(
 }
 
 @Composable
+private fun AiTranslationTag() {
+    Text(
+        text = "AI",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onPrimary,
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.primary, RoundedShape())
+            .padding(horizontal = 6.dp, vertical = 3.dp)
+    )
+}
+
+@Composable
 fun SearchResponseRow(
     response: ImmutableSearchResponse,
     action: (SearchResponseAction) -> Unit,
@@ -267,13 +280,21 @@ fun SearchResponseRow(
                 .padding(10.dp)
                 .weight(1.0f)
         ) {
-            Text(
-                response.name,
-                maxLines = 2,
-                color = MaterialTheme.colorScheme.onBackground,
-                style = MaterialTheme.typography.bodyMedium,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    response.name,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    style = MaterialTheme.typography.bodyMedium,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (response.apiName == AI_IMPORT_SOURCE) AiTranslationTag()
+            }
 
             val chaptersEnding = stringResource(
                 if (response.chapters == 1) {
@@ -610,14 +631,25 @@ fun SearchResponseItem(
                 .padding(horizontal = MaterialTheme.padding.extraSmall),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = response.name,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 2,
-                textAlign = TextAlign.Center,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = response.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (response.apiName == AI_IMPORT_SOURCE) {
+                    Spacer(Modifier.width(6.dp))
+                    AiTranslationTag()
+                }
+            }
         }
     }
 }

@@ -300,6 +300,10 @@ object AiTranslationEpubManager {
                     check(html.isNotBlank()) { "Saved translated chapter ${index + 1} is empty." }
                     SavedChapter(index, chapterTitle, html)
                 }
+                // The EPUB contains every valid saved checkpoint, in original AliceSW order.
+                // Keep source chapter positions separate from the number of EPUB sections.
+                val sourceChapterCount = (savedChapters.maxOfOrNull { it.index } ?: -1) + 1
+                val savedChapterCount = savedChapters.size
                 val now = System.currentTimeMillis()
                 val response = ImmutableSearchResponse(
                     name = name,
@@ -309,7 +313,7 @@ object AiTranslationEpubManager {
                     posterUrl = posterUrl,
                     synopsis = description,
                     id = handle.id,
-                    visualTotalChapters = (savedChapters.maxOfOrNull { it.index } ?: -1) + 1,
+                    visualTotalChapters = sourceChapterCount,
                     timeOfCached = now,
                     timeOfChapterDownloaded = now,
                     lastChaptersRead = 0,
@@ -344,15 +348,15 @@ object AiTranslationEpubManager {
 
                 // Preserve source positions for custom exports such as chapters 51-100.
                 val downloaded = BitSet().apply { savedChapters.forEach { set(it.index) } }
-                setKey(DOWNLOAD_TOTAL, handle.id.toString(), savedChapters.size)
+                setKey(DOWNLOAD_TOTAL, handle.id.toString(), sourceChapterCount)
                 setKey(DOWNLOAD_OFFSET, handle.id.toString(), 0)
                 BookFiles.updatePersistentData(response, handle.id, now, now)
                 ImmutableSearchResponse.setEpubSize(handle.id, savedChapters.size)
                 BookState.setup(context).join()
                 BookState.updateState(handle.id, notify = false) {
                     copy(
-                        visualTotalChapters = savedChapters.size,
-                        epubSize = savedChapters.size,
+                        visualTotalChapters = sourceChapterCount,
+                        epubSize = savedChapterCount,
                         timeOfCached = now,
                         timeOfChapterDownloaded = now,
                         downloadState = downloadState?.copy(
