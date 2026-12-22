@@ -56,8 +56,13 @@ class AliceSWAiExportWorker(
                 .take(12)
                 .joinToString("") { byte -> "%02x".format(byte) }
 
-        fun uniqueWorkName(bookUrl: String, startIndex: Int, endExclusive: Int): String =
-            "alicesw-ai-epub-${stableBookKey(bookUrl)}-$startIndex-$endExclusive"
+        /** One active export per novel prevents overlapping ranges from translating the same chapter twice. */
+        fun uniqueWorkName(bookUrl: String): String = "alicesw-ai-epub-${stableBookKey(bookUrl)}"
+
+        /** WorkInfo exposes tags/progress/output, not the original request input Data. */
+        fun bookWorkTag(bookUrl: String): String = "alicesw-ai-book-${stableBookKey(bookUrl)}"
+        private fun startWorkTag(startIndex: Int) = "alicesw-ai-start-$startIndex"
+        private fun endWorkTag(endExclusive: Int) = "alicesw-ai-end-$endExclusive"
 
         private fun controlFile(context: Context, workId: String): java.io.File =
             java.io.File(context.filesDir, "ai_epub_control_" + workId.replace("-", "") + ".txt")
@@ -84,10 +89,13 @@ class AliceSWAiExportWorker(
                 )
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .addTag(WORK_TAG)
+                .addTag(bookWorkTag(bookUrl))
+                .addTag(startWorkTag(startIndex))
+                .addTag(endWorkTag(endExclusive))
                 .build()
             WorkManager.getInstance(context.applicationContext)
                 .enqueueUniqueWork(
-                    uniqueWorkName(bookUrl, startIndex, endExclusive),
+                    uniqueWorkName(bookUrl),
                     ExistingWorkPolicy.KEEP,
                     request
                 )

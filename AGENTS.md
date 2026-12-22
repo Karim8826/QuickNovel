@@ -288,7 +288,7 @@ Requirements:
 13. Reopening AI Translate for a novel with an active export must reopen that job's progress screen instead of presenting a second range picker or starting duplicate work.
 14. When an AI download is opened from Downloads, refresh the AliceSW chapter list and enqueue a cumulative update. Reuse saved chapter checkpoints and merge newly translated chapters into the same AI download entry.
 15. Do not mark missing chapters as saved merely because a later source index exists.
-13. Do not treat a partially translated chapter as a valid completed export.
+16. Do not treat a partially translated chapter as a valid completed export.
 
 ### 5.4 Existing implementation requiring verification
 
@@ -503,7 +503,10 @@ These are outstanding verification tasks, not proof that every item is currently
 - Added Pause/Resume and Stop-and-save controls to the progress screen. The Activity searches tagged WorkManager jobs by AliceSW book URL and reopens an existing RUNNING/ENQUEUED/BLOCKED job rather than showing a new chapter-range picker.
 - Added an AI-download open hook in the EPUB reader to enqueue a cumulative AliceSW refresh from chapter zero through the latest source chapter. Existing chapter checkpoints are reused and the same AI download identity is rebuilt with newly translated chapters. Native Chinese downloads are not included in this hook.
 - Pause/stop are cooperative at chapter boundaries: a provider request already in progress is allowed to finish so its result can be checkpointed safely. Stop then finalizes the saved partial EPUB.
-- Verification status: source edits prepared; not yet compiled or unit-tested. A GitHub Actions run must be started and monitored after this batch is committed. Runtime behavior, process-restart behavior, partial EPUB opening, and live latest-chapter refresh remain unverified.
+- Initial verification exposed a Kotlin compile failure: Activity attempted to read `WorkInfo.inputData`, which is not part of the WorkInfo API. Fixed discovery by querying a book-specific WorkManager tag and recovering the range from explicit request tags; WorkInfo now supplies only its supported tags, progress, state, and output fields.
+- A follow-up concurrency review also found that range-specific unique work names allowed an open-triggered full refresh to run beside an active partial export. All export ranges now share one unique work name per novel, so WorkManager keeps one active exporter per book and avoids overlapping chapter translation.
+- The previous run `50970819053` failed at Kotlin compilation and produced no APK. Its live AliceSW API/rendered-reader smoke test passed. The corrected source still requires a new complete workflow; no build or runtime success is claimed yet.
+- Review also corrected duplicate requirement numbering in this section.
 - No WTR-Lab files or behavior were changed.
 
 

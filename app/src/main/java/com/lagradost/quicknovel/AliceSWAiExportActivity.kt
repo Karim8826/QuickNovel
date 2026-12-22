@@ -374,21 +374,23 @@ class AliceSWAiExportActivity : AppCompatActivity() {
             val existing = withContext(Dispatchers.IO) {
                 runCatching {
                     WorkManager.getInstance(applicationContext)
-                        .getWorkInfosByTag(AliceSWAiExportWorker.WORK_TAG).get()
-                        .firstOrNull {
-                            it.inputData.getString(AliceSWAiExportWorker.KEY_BOOK_URL) == bookUrl &&
-                                (it.state == WorkInfo.State.RUNNING ||
-                                    it.state == WorkInfo.State.ENQUEUED ||
-                                    it.state == WorkInfo.State.BLOCKED)
+                        .getWorkInfosByTag(AliceSWAiExportWorker.bookWorkTag(bookUrl)).get()
+                        .firstNotNullOfOrNull { info ->
+                            if (info.state != WorkInfo.State.RUNNING &&
+                                info.state != WorkInfo.State.ENQUEUED &&
+                                info.state != WorkInfo.State.BLOCKED
+                            ) return@firstNotNullOfOrNull null
+                            val start = info.tags.firstOrNull { it.startsWith("alicesw-ai-start-") }
+                                ?.substringAfter("alicesw-ai-start-")?.toIntOrNull() ?: return@firstNotNullOfOrNull null
+                            val end = info.tags.firstOrNull { it.startsWith("alicesw-ai-end-") }
+                                ?.substringAfter("alicesw-ai-end-")?.toIntOrNull() ?: return@firstNotNullOfOrNull null
+                            info to (start to end)
                         }
                 }.getOrNull()
             } ?: return@launch
+            val (existing, _) = existing
             activeWorkId = existing.id.toString()
-            activeWorkName = AliceSWAiExportWorker.uniqueWorkName(
-                bookUrl,
-                existing.inputData.getInt(AliceSWAiExportWorker.KEY_START, 0),
-                existing.inputData.getInt(AliceSWAiExportWorker.KEY_END, -1)
-            )
+            activeWorkName = AliceSWAiExportWorker.uniqueWorkName(bookUrl)
             queued = true
             observeExportWork(activeWorkName!!)
         }
@@ -404,7 +406,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
     }
 
     private fun enqueue(bookUrl: String, startIndex: Int, endExclusive: Int) {
-        activeWorkName = AliceSWAiExportWorker.uniqueWorkName(bookUrl, startIndex, endExclusive)
+        activeWorkName = AliceSWAiExportWorker.uniqueWorkName(bookUrl)
         AliceSWAiExportWorker.enqueue(applicationContext, bookUrl, startIndex, endExclusive)
         queued = true
         progressStatus = "Queued. Waiting for the export to start…"
