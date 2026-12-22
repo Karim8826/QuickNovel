@@ -234,8 +234,12 @@ class AliceSWAiExportWorker(
             setProgress(Data.Builder().putInt("completed", completed).putInt("total", selected.count()).putInt("current_chapter", 0).putString("stage", "building_epub").build())
             AiTranslationEpubManager.finalizeExport(applicationContext, book, bookUrl)
             postTerminalNotification(
-                title = "AI EPUB ready",
-                message = "${book.title} is ready for offline reading."
+                title = if (stoppedByUser) "Partial AI EPUB saved" else "AI EPUB ready",
+                message = if (stoppedByUser) {
+                    "${book.title}: saved a partial EPUB with $completed of ${selected.count()} selected chapters."
+                } else {
+                    "${book.title} is ready for offline reading."
+                }
             )
             QuickNovelDiagnostics.event(
                 if (stoppedByUser) "alice_sw_ai_epub_stopped_partial" else "alice_sw_ai_epub_complete",

@@ -497,6 +497,12 @@ These are outstanding verification tasks, not proof that every item is currently
 
 ## 11. Change log
 
+### 2026-12-22 — Partial-stop notification consistency
+- Continued the same stop-path audit after fixing the Activity's terminal state. The worker's terminal notification still said “AI EPUB ready” for a user-stopped partial export, contradicting the screen.
+- Updated the terminal notification title and message to explicitly say “Partial AI EPUB saved” and report the number of completed chapters for a stopped job; full completion keeps the existing ready message.
+- This correction is source-only until the latest commit's Actions workflow passes. No runtime/device test is claimed.
+- No WTR-Lab files or behavior were changed.
+
 ### 2026-12-22 — Partial-stop result semantics audit
 - A second review of the exporter found a user-visible state bug: the worker finalized an EPUB after a cooperative Stop and wrote progress stage `stopped`, but returned a generic success with no terminal output marker. The Activity treated every SUCCEEDED WorkInfo as a full completion, showing 100% and “EPUB ready” for a partial export.
 - Fixed the worker to return `stopped_by_user` in WorkManager output data. The Activity now renders a distinct “Partial EPUB saved” state, keeps the actual completed-range percentage, and explains that saved chapters remain available. The stopped state is also saved across Activity recreation.
