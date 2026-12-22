@@ -15,7 +15,7 @@ internal object AiEpubCheckpointValidator {
     }
 
     fun isValid(content: String): Boolean {
-        val separator = content.indexOf('\\n')
+        val separator = content.indexOf('\n')
         if (separator <= 0 || separator >= content.lastIndex) return false
         val title = content.substring(0, separator).trim()
         val body = content.substring(separator + 1)

@@ -748,6 +748,6 @@ These are outstanding verification tasks, not proof that every item is currently
 
 
 ### 2026-12-22 — Pre-push syntax and locale-overlap review
-- Before updating the branch, reviewed the newly authored checkpoint validator and regression tests character-by-character. Corrected escaped newline literals so the validator searches for an actual newline and test fixtures contain actual chapter separators, not a literal backslash-plus-n sequence.
+- Pre-push review found that an initial string replacement had left doubled backslashes in the checkpoint validator and test fixtures. Verified the actual source characters, then corrected them so the validator searches for a newline and fixtures contain real chapter separators. This was caught before the branch was pushed or a workflow was started.
 - Kept the Chinese short-fragment check from misclassifying an unrelated Japanese sentence containing Kana when the declared source language is Chinese.
 - These were caught and corrected before the commit was pushed or a workflow was started; no CI run was affected.
