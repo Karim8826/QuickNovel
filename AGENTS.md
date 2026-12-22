@@ -497,6 +497,17 @@ These are outstanding verification tasks, not proof that every item is currently
 
 ## 11. Change log
 
+### 2026-12-22 — Align WTR-Lab search with working upstream provider (verification pending)
+- Compared the fork's current `WtrLabProvider.search()` with the upstream `LagradOst/QuickNovel` implementation on `master` (upstream provider file at blob `f10fd7e5438b8bef9fff5e233de4d593e3fa6918`; source search implementation is `/en/novel-finder?text=...`).
+- Confirmed the fork had diverged in three relevant ways: it used `q=` instead of upstream `text=`, issued up to ten sequential page requests, and used custom card selectors instead of upstream's `.series-list>div` parser.
+- Replaced only the WTR-Lab search request/parser with the upstream single-request `text=` implementation, retaining safe URL encoding and blank-query handling. Removed the now-unused search pagination delay import.
+- Updated the focused search URL tests to assert the upstream `text=` parameter and reserved-character encoding. Existing cover placeholder tests remain.
+- The provider change, focused tests, and this bible entry are consolidated into one atomic multi-file commit based on the branch head before this repair. A final diff audit caught and corrected a malformed function-declaration boundary introduced during the first scripted replacement before the final commit was published.
+- Verification pending: inspect the final branch diff, run focused WTR-Lab unit tests, full JVM tests, debug APK build, and confirm the uploaded artifact. A passing build alone does not confirm live WTR-Lab search; runtime search must still be checked.
+- No WTR-Lab login, embedded browser, persistent session, catalogue browsing, novel loading, or chapter-reading code was changed.
+- Historical correction: the earlier December 22 assumption that `q=` was canonical was superseded by direct comparison with the working upstream implementation at the user's request. Do not retain `q=` solely because of the earlier investigation.
+
+
 ### 2026-12-22 — Rejected WTR-Lab query-parameter reversal; symptom investigation remains open
 - A follow-up audit of the December 18 branch history and current Novel Finder references showed that `q=` had deliberately been restored as the canonical Novel Finder parameter in commit `ceadc6079bd7775c0f9bc11295a17b75694a90bc`; the user subsequently reported WTR-Lab working. Third-party current Novel Finder scripts also preserve `q` as a supported URL parameter. The earlier assumption that `text=` was correct relied on an older upstream provider and was not sufficient evidence for changing the current integration.
 - Reverted the premature `q` → `text` change and restored the matching regression test. The temporary commit `09d3c9bf5cfe030ae082d1726b84071ad07d6da5` must not be treated as a WTR-Lab fix.

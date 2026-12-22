@@ -34,7 +34,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import java.net.URLEncoder
@@ -192,55 +191,25 @@ object WtrLabProvider : MainAPI() {
         return HeadMainPageResponse(url, returnValue)
     }
 
-    internal fun searchPageUrl(query: String, page: Int): String {
+    internal fun searchPageUrl(query: String): String {
         val encodedQuery = URLEncoder.encode(query, "UTF-8")
-        return "$mainUrl/en/novel-finder?q=$encodedQuery&page=$page"
+        return "$mainUrl/en/novel-finder?text=$encodedQuery"
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
         val normalizedQuery = query.trim()
         if (normalizedQuery.isBlank()) return emptyList()
 
-        // Novel Finder is server-paginated (10 cards per page). Fetch a bounded
-        // number of pages while preserving the canonical "q" search parameter.
-        val results = mutableListOf<SearchResponse>()
-        val seenNovelIds = mutableSetOf<String>()
-        for (page in 1..10) {
-            val doc = app.get(searchPageUrl(normalizedQuery, page), timeout = 20).document
-            val cards = doc.select("div[class*='group/card']").ifEmpty {
-                doc.select(".series-list>div").ifEmpty {
-                    doc.select("a[href*='/novel/']").mapNotNull { it.parent() }.distinct()
-                }
+        val doc = app.get(searchPageUrl(normalizedQuery)).document
+        return doc.select(".series-list>div").mapNotNull { select ->
+            val titleHolder = select.selectFirst("a") ?: return@mapNotNull null
+            val href = titleHolder.attr("href")
+            val name = titleHolder.attr("title")
+            newSearchResponse(name, href) {
+                posterUrl = fixUrlNull(select.selectFirst("a img")?.attr("src"))
+                posterHeaders = mapOf(CommonHeaders.useCloudflareKillerHeader to "false")
             }
-            var addedOnPage = 0
-            cards.forEach { card ->
-                val titleHolder = card.selectFirst("a[href*='/novel/']")
-                    ?: card.selectFirst("a")
-                    ?: return@forEach
-                val href = titleHolder.attr("href")
-                val name = titleHolder.attr("title").ifBlank {
-                    card.selectFirst("img")?.attr("alt").orEmpty()
-                        .ifBlank { titleHolder.text().trim() }
-                }
-                if (name.isBlank() || href.isBlank()) return@forEach
-
-                val novelId = Regex("/novel/(\\d+)").find(href)?.groupValues?.getOrNull(1)
-                    ?: href.substringBefore('?')
-                if (!seenNovelIds.add(novelId)) return@forEach
-
-                results += newSearchResponse(name, href) {
-                    posterUrl = imageUrlFromElement(card.selectFirst("img"))
-                        ?: imageUrlFromElement(titleHolder.selectFirst("img"))
-                        ?: imageUrlFromElement(titleHolder)
-                        ?: imageUrlFromElement(card)
-                }
-                addedOnPage++
-            }
-            Log.i("WtrLabProvider", "search_page page=$page cards=${cards.size} added=$addedOnPage")
-            if (addedOnPage == 0) break
-            if (page < 10) delay(400L)
         }
-        return results
     }
 
 

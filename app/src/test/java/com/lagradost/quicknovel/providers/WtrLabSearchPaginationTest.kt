@@ -5,12 +5,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-class WtrLabSearchPaginationTest {
+class WtrLabSearchTest {
     @Test
-    fun buildsNumberedNovelFinderPagesUsingCanonicalQueryParameter() {
+    fun buildsUpstreamNovelFinderTextQueryUrl() {
         assertEquals(
-            "https://wtr-lab.com/en/novel-finder?q=Naruto+Shippuden&page=2",
-            WtrLabProvider.searchPageUrl("Naruto Shippuden", 2)
+            "https://wtr-lab.com/en/novel-finder?text=Naruto+Shippuden",
+            WtrLabProvider.searchPageUrl("Naruto Shippuden")
+        )
+    }
+
+    @Test
+    fun safelyEncodesReservedCharactersInSearchQuery() {
+        assertEquals(
+            "https://wtr-lab.com/en/novel-finder?text=romance%26fantasy%3F",
+            WtrLabProvider.searchPageUrl("romance&fantasy?")
         )
     }
 
