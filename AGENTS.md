@@ -284,7 +284,10 @@ Requirements:
 9. Avoid duplicate novel entries.
 10. Keep metadata, titles, chapter indexes, and AI tag consistent.
 11. Handle failed, cancelled, and repeated exports safely.
-12. Do not mark missing chapters as saved merely because a later source index exists.
+12. Provide native-downloader-style Pause, Resume, and Stop controls. Pause retains the running job and checkpoints. Stop gracefully completes the current chapter, then finalizes a readable partial AI download from successfully saved chapters; it must not discard completed work.
+13. Reopening AI Translate for a novel with an active export must reopen that job's progress screen instead of presenting a second range picker or starting duplicate work.
+14. When an AI download is opened from Downloads, refresh the AliceSW chapter list and enqueue a cumulative update. Reuse saved chapter checkpoints and merge newly translated chapters into the same AI download entry.
+15. Do not mark missing chapters as saved merely because a later source index exists.
 13. Do not treat a partially translated chapter as a valid completed export.
 
 ### 5.4 Existing implementation requiring verification
@@ -460,6 +463,9 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Confirm existing non-AI translators still work.
 
 ### Priority 2 — AI EPUB exporter
+- [ ] Verify new Pause/Resume/Stop controls and persistent active-job rediscovery.
+- [ ] Verify Stop finalizes a readable partial EPUB and later re-export resumes without duplicate translation.
+- [ ] Verify opening an AI download refreshes and merges newly published chapters into the same entry.
 - [ ] Run the relevant unit tests, including non-contiguous checkpoint-index restoration.
 - [ ] Run the correct Android build workflow on current HEAD and diagnose failures.
 - [ ] Verify an APK artifact exists before offering a download link.
@@ -468,7 +474,11 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Export overlapping ranges and verify no duplicate chapters or entries.
 - [ ] Export non-contiguous ranges and verify original source indexes.
 - [ ] Restart the app between exports and verify restoration.
-- [ ] Test cancellation, retry, duplicate export requests, and partial failures.
+- [ ] Test graceful Stop during fetching, translation, pause, and EPUB finalization; verify partial chapters remain readable and resume skips completed checkpoints.
+- [ ] Test Pause/Resume across Activity recreation, app backgrounding, and process restart.
+- [ ] Verify reopening the Novels-page AI Translate action discovers an active job and reopens its progress.
+- [ ] Verify opening an AI download discovers newly published AliceSW chapters, translates only missing chapters, and updates the existing EPUB entry.
+- [ ] Test retry, duplicate export requests, and partial failures.
 - [ ] Verify normal reader compatibility and AI tag behavior.
 - [ ] Verify native Chinese download remains independent and unchanged.
 - [ ] Verify ordinary downloads are not mislabeled as AI.
@@ -485,6 +495,17 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Regression-test the protected WTR-Lab features after the search fix.
 
 ## 11. Change log
+
+### 2026-12-22 — AI download lifecycle and freshness controls (implementation queued for verification)
+- User confirmed Stop must finalize the partial AI download rather than discard it. Pause must retain the active job and completed checkpoints.
+- Source review found the exporter used WorkManager cancellation as its only in-screen control. Cancellation throws out of the worker before EPUB finalization, so completed chapter checkpoints could exist without a refreshed, readable partial EPUB.
+- Added persistent cooperative pause/stop commands keyed by WorkManager request ID. The worker pauses between chapters, resumes from persisted checkpoints, and on Stop finishes the current chapter before finalizing the EPUB from saved chapters. User Stop does not cancel the WorkManager request.
+- Added Pause/Resume and Stop-and-save controls to the progress screen. The Activity searches tagged WorkManager jobs by AliceSW book URL and reopens an existing RUNNING/ENQUEUED/BLOCKED job rather than showing a new chapter-range picker.
+- Added an AI-download open hook in the EPUB reader to enqueue a cumulative AliceSW refresh from chapter zero through the latest source chapter. Existing chapter checkpoints are reused and the same AI download identity is rebuilt with newly translated chapters. Native Chinese downloads are not included in this hook.
+- Pause/stop are cooperative at chapter boundaries: a provider request already in progress is allowed to finish so its result can be checkpointed safely. Stop then finalizes the saved partial EPUB.
+- Verification status: source edits prepared; not yet compiled or unit-tested. A GitHub Actions run must be started and monitored after this batch is committed. Runtime behavior, process-restart behavior, partial EPUB opening, and live latest-chapter refresh remain unverified.
+- No WTR-Lab files or behavior were changed.
+
 
 ### 2026-12-21 — Deep AI translation audit and recovery fixes
 - Reviewed the latest AI translation implementation and current provider API documentation for Gemini, Cohere, Groq, and Cloudflare Workers AI.

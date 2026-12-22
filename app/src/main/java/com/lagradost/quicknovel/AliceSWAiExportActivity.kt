@@ -46,9 +46,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Observer
+import androidx.lifecycle.lifecycleScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Selects the chapter range and displays progress for a persistent AliceSW AI EPUB export. */
 class AliceSWAiExportActivity : AppCompatActivity() {
@@ -65,13 +69,16 @@ class AliceSWAiExportActivity : AppCompatActivity() {
     private var progressStatus by mutableStateOf("Waiting for the export to start…")
     private var finished by mutableStateOf(false)
     private var failed by mutableStateOf(false)
+    private var paused by mutableStateOf(false)
     private var workObserver: Observer<List<WorkInfo>>? = null
     private var activeWorkName: String? = null
+    private var activeWorkId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         queued = savedInstanceState?.getBoolean("export_queued") ?: false
         activeWorkName = savedInstanceState?.getString("export_work_name")
+        activeWorkId = savedInstanceState?.getString("export_work_id")
         progressPercent = savedInstanceState?.getInt("export_progress") ?: 0
         currentChapter = savedInstanceState?.getInt("export_current_chapter") ?: 0
         completedChapters = savedInstanceState?.getInt("export_completed_chapters") ?: 0
@@ -80,6 +87,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
             ?: "Waiting for the export to start…"
         finished = savedInstanceState?.getBoolean("export_finished") ?: false
         failed = savedInstanceState?.getBoolean("export_failed") ?: false
+        paused = savedInstanceState?.getBoolean("export_paused") ?: false
         val bookUrl = intent.getStringExtra(EXTRA_BOOK_URL)?.takeIf {
             it.startsWith("https://alicesw5.homes/api/v1/books/")
         }
@@ -202,11 +210,22 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                                     )
                                 }
                                 if (!finished && !failed) {
-                                    OutlinedButton(
-                                        onClick = { cancelExport() },
-                                        modifier = Modifier.fillMaxWidth().height(54.dp),
-                                        shape = RoundedCornerShape(16.dp)
-                                    ) { Text("Cancel export") }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { setPaused(!paused) },
+                                            modifier = Modifier.weight(1f).height(54.dp),
+                                            shape = RoundedCornerShape(16.dp)
+                                        ) { Text(if (paused) "Resume" else "Pause") }
+                                        Button(
+                                            onClick = { stopAndFinalize() },
+                                            modifier = Modifier.weight(1f).height(54.dp),
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                                        ) { Text("Stop and save") }
+                                    }
                                 }
                                 Button(
                                     onClick = { finish() },
@@ -346,7 +365,33 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                 }
             }
         })
-        activeWorkName?.let { observeExportWork(it) }
+        activeWorkName?.let { observeExportWork(it) } ?: discoverActiveExport(bookUrl)
+    }
+
+    /** Reopen an existing background export instead of presenting a second range picker. */
+    private fun discoverActiveExport(bookUrl: String) {
+        lifecycleScope.launch {
+            val existing = withContext(Dispatchers.IO) {
+                runCatching {
+                    WorkManager.getInstance(applicationContext)
+                        .getWorkInfosByTag(AliceSWAiExportWorker.WORK_TAG).get()
+                        .firstOrNull {
+                            it.inputData.getString(AliceSWAiExportWorker.KEY_BOOK_URL) == bookUrl &&
+                                (it.state == WorkInfo.State.RUNNING ||
+                                    it.state == WorkInfo.State.ENQUEUED ||
+                                    it.state == WorkInfo.State.BLOCKED)
+                        }
+                }.getOrNull()
+            } ?: return@launch
+            activeWorkId = existing.id.toString()
+            activeWorkName = AliceSWAiExportWorker.uniqueWorkName(
+                bookUrl,
+                existing.inputData.getInt(AliceSWAiExportWorker.KEY_START, 0),
+                existing.inputData.getInt(AliceSWAiExportWorker.KEY_END, -1)
+            )
+            queued = true
+            observeExportWork(activeWorkName!!)
+        }
     }
 
     private fun parseRange(value: String): Pair<Int, Int>? {
@@ -373,6 +418,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                     it.state == WorkInfo.State.ENQUEUED ||
                     it.state == WorkInfo.State.BLOCKED
             } ?: infos?.firstOrNull() ?: return@Observer
+            activeWorkId = info.id.toString()
             val data = info.progress
             currentChapter = data.getInt("current_chapter", data.getInt("chapter", 0))
             val completed = data.getInt("completed", 0)
@@ -393,6 +439,8 @@ class AliceSWAiExportActivity : AppCompatActivity() {
             progressStatus = when (info.state) {
                 WorkInfo.State.ENQUEUED -> "Waiting for a network connection or available worker…"
                 WorkInfo.State.RUNNING -> when (stage) {
+                    "paused" -> "Paused. Completed chapters are saved; resume whenever you want."
+                    "stopping" -> "Stopping after the current chapter and saving the partial EPUB…"
                     "fetching" -> "Fetching chapter $currentChapter…"
                     "translating" -> if (parts > 0) "Translating chapter $currentChapter — part $part of $parts…" else "Translating chapter $currentChapter…"
                     "saving" -> "Saving chapter $currentChapter…"
@@ -405,6 +453,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                 WorkInfo.State.CANCELLED -> "The export was cancelled."
                 WorkInfo.State.BLOCKED -> "Waiting for another export to finish…"
             }
+            paused = info.state == WorkInfo.State.RUNNING && stage == "paused"
             finished = info.state == WorkInfo.State.SUCCEEDED
             failed = info.state == WorkInfo.State.FAILED || info.state == WorkInfo.State.CANCELLED
             if (finished) progressPercent = 100
@@ -418,6 +467,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("export_queued", queued)
         outState.putString("export_work_name", activeWorkName)
+        outState.putString("export_work_id", activeWorkId)
         outState.putInt("export_progress", progressPercent)
         outState.putInt("export_current_chapter", currentChapter)
         outState.putInt("export_completed_chapters", completedChapters)
@@ -425,12 +475,22 @@ class AliceSWAiExportActivity : AppCompatActivity() {
         outState.putString("export_status", progressStatus)
         outState.putBoolean("export_finished", finished)
         outState.putBoolean("export_failed", failed)
+        outState.putBoolean("export_paused", paused)
         super.onSaveInstanceState(outState)
     }
 
-    private fun cancelExport() {
-        activeWorkName?.let { WorkManager.getInstance(applicationContext).cancelUniqueWork(it) }
-        progressStatus = "Cancelling export…"
+    private fun setPaused(value: Boolean) {
+        val workId = activeWorkId ?: return
+        AliceSWAiExportWorker.setControl(applicationContext, workId, if (value) "pause" else "run")
+        paused = value
+        progressStatus = if (value) "Pause requested. The current chapter will finish safely first." else "Resume requested…"
+    }
+
+    /** Stop gracefully: finish the current chapter, then finalize an EPUB from saved chapters. */
+    private fun stopAndFinalize() {
+        val workId = activeWorkId ?: return
+        AliceSWAiExportWorker.setControl(applicationContext, workId, "stop")
+        progressStatus = "Stop requested. Saving completed chapters into your AI download…"
     }
 
     override fun onDestroy() {

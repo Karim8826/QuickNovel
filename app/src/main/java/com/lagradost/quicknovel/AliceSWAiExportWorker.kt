@@ -43,11 +43,11 @@ class AliceSWAiExportWorker(
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
-        private const val KEY_BOOK_URL = "alice_sw_book_url"
-        private const val KEY_START = "alice_sw_start_index"
-        private const val KEY_END = "alice_sw_end_exclusive"
+        const val KEY_BOOK_URL = "alice_sw_book_url"
+        const val KEY_START = "alice_sw_start_index"
+        const val KEY_END = "alice_sw_end_exclusive"
+        const val WORK_TAG = "alicesw-ai-epub"
         private const val CHANNEL_ID = "alicesw_ai_epub"
-        private const val TAG = "alicesw-ai-epub"
         private const val MAX_COVER_BYTES = 15 * 1024 * 1024
 
         private fun stableBookKey(bookUrl: String): String =
@@ -58,6 +58,17 @@ class AliceSWAiExportWorker(
 
         fun uniqueWorkName(bookUrl: String, startIndex: Int, endExclusive: Int): String =
             "alicesw-ai-epub-${stableBookKey(bookUrl)}-$startIndex-$endExclusive"
+
+        private fun controlFile(context: Context, workId: String): java.io.File =
+            java.io.File(context.filesDir, "ai_epub_control_" + workId.replace("-", "") + ".txt")
+
+        fun setControl(context: Context, workId: String, command: String) {
+            require(command == "run" || command == "pause" || command == "stop")
+            controlFile(context.applicationContext, workId).writeText(command)
+        }
+
+        private fun getControl(context: Context, workId: String): String =
+            runCatching { controlFile(context, workId).readText().trim() }.getOrDefault("run")
 
         fun enqueue(context: Context, bookUrl: String, startIndex: Int, endExclusive: Int) {
             val request = OneTimeWorkRequestBuilder<AliceSWAiExportWorker>()
@@ -72,7 +83,7 @@ class AliceSWAiExportWorker(
                     Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
                 )
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                .addTag(TAG)
+                .addTag(WORK_TAG)
                 .build()
             WorkManager.getInstance(context.applicationContext)
                 .enqueueUniqueWork(
@@ -116,8 +127,13 @@ class AliceSWAiExportWorker(
                     .putString("stage", "translating")
                     .build()
             )
+            var stoppedByUser = false
             for (index in selected) {
                 coroutineContext.ensureActive()
+                if (!awaitUserPermission(bookUrl, book.title, completed, selected.count(), index + 1)) {
+                    stoppedByUser = true
+                    break
+                }
                 val chapter = book.chapters[index]
                 if (!AiTranslationEpubManager.hasTranslatedChapter(applicationContext, book, index)) {
                     setProgress(Data.Builder().putInt("completed", completed).putInt("total", selected.count()).putInt("current_chapter", index + 1).putString("stage", "fetching").build())
@@ -214,8 +230,12 @@ class AliceSWAiExportWorker(
                 message = "${book.title} is ready for offline reading."
             )
             QuickNovelDiagnostics.event(
-                "alice_sw_ai_epub_complete",
-                "book=${book.title} selectedChapters=${selected.count()} completed=$completed"
+                if (stoppedByUser) "alice_sw_ai_epub_stopped_partial" else "alice_sw_ai_epub_complete",
+                "book=" + book.title + " selectedChapters=" + selected.count() + " completed=" + completed
+            )
+            setProgress(
+                Data.Builder().putInt("completed", completed).putInt("total", selected.count())
+                    .putString("stage", if (stoppedByUser) "stopped" else "complete").build()
             )
             Result.success()
         } catch (cancelled: CancellationException) {
@@ -241,6 +261,43 @@ class AliceSWAiExportWorker(
                 Result.failure(Data.Builder().putString("error", message).build())
             } else {
                 Result.retry()
+            }
+        }
+    }
+
+    /** WorkManager has no native pause primitive, so use a persisted cooperative command. */
+    private suspend fun awaitUserPermission(
+        bookUrl: String,
+        title: String,
+        completed: Int,
+        total: Int,
+        chapter: Int
+    ): Boolean {
+        var wasPaused = false
+        while (true) {
+            coroutineContext.ensureActive()
+            when (getControl(applicationContext, id.toString())) {
+                "stop" -> return false
+                "pause" -> {
+                    if (!wasPaused) {
+                        wasPaused = true
+                        setProgress(
+                            Data.Builder().putInt("completed", completed).putInt("total", total)
+                                .putInt("current_chapter", chapter).putString("stage", "paused").build()
+                        )
+                        updateForeground(title, "Paused at chapter " + chapter, completed, total)
+                    }
+                    delay(500)
+                }
+                else -> {
+                    if (wasPaused) {
+                        setProgress(
+                            Data.Builder().putInt("completed", completed).putInt("total", total)
+                                .putInt("current_chapter", chapter).putString("stage", "fetching").build()
+                        )
+                    }
+                    return true
+                }
             }
         }
     }

@@ -229,6 +229,17 @@ object BookReader {
         }
 
         val id = response.id ?: throw IllegalArgumentException("Response needs id")
+        // Refresh an AI download against AliceSW's latest chapter list whenever it is opened.
+        // The worker reuses existing chapter checkpoints and merges only newly translated chapters.
+        if (response.apiName == AI_IMPORT_SOURCE &&
+            response.url.startsWith("https://alicesw5.homes/api/v1/books/")) {
+            com.lagradost.quicknovel.AliceSWAiExportWorker.enqueue(
+                activity.applicationContext,
+                response.url,
+                0,
+                -1
+            )
+        }
         ImmutableSearchResponse.addToHistory(response = response)
 
         val settings = AppSettings(activity)
