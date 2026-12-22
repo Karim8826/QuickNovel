@@ -592,3 +592,12 @@ These are outstanding verification tasks, not proof that every item is currently
   - `21b692876ee8a74689bf8dcec70b8b9e039b65cc`
   - `15d69e465517dc0cc01e3609b8451532c7dc932c`
 - Verification recorded at the time: Actions run `50781170596` was cancelled with zero artifacts. Successful build/test, live AliceSW smoke test, APK artifact, and physical-device/emulator runtime verification were not confirmed.
+
+
+### 2026-12-22 — Fix latest AI EPUB build-blocking Kotlin clash
+- The latest branch-head workflow, run `51005808705` for commit `a719a58063f0848dfafedb57e16833c8e09e07ce`, failed at `:app:compileDebugKotlin`. The independent live AliceSW API/rendered-reader smoke job passed.
+- Exact compiler error: `AliceSWAiExportActivity` declared a mutable Compose-backed property named `paused`, which generates a JVM setter `setPaused(boolean)`, and also declared a Kotlin method `setPaused(Boolean)`. Both compile to the same JVM signature. This is a source naming collision, not a dependency or environment failure.
+- Renamed the explicit command method and its call site to `updatePauseCommand(Boolean)`; the `paused` state property remains unchanged. This preserves the existing pause/resume behavior and removes the JVM signature collision.
+- The failed run produced no APK artifact. The corrected source and this bible entry are committed together; the replacement Actions run must pass Kotlin compilation, JVM unit tests, debug APK assembly, and artifact upload before the build is considered complete.
+- The worker review confirms it checks the persisted pause/stop command between chapters, keeps existing translated chapter checkpoints, skips chapters whose checkpoint validates, and finalizes the EPUB from saved checkpoints after a user stop. Device-level pause/stop and partial EPUB reading remain unverified.
+- No WTR-Lab files or behavior were changed.

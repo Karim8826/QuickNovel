@@ -220,7 +220,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         OutlinedButton(
-                                            onClick = { setPaused(!paused) },
+                                            onClick = { updatePauseCommand(!paused) },
                                             modifier = Modifier.weight(1f).height(54.dp),
                                             shape = RoundedCornerShape(16.dp)
                                         ) { Text(if (paused) "Resume" else "Pause") }
@@ -489,7 +489,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
     }
 
-    private fun setPaused(value: Boolean) {
+    private fun updatePauseCommand(value: Boolean) {
         val workId = activeWorkId ?: return
         AliceSWAiExportWorker.setControl(applicationContext, workId, if (value) "pause" else "run")
         paused = value
