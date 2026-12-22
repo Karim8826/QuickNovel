@@ -84,6 +84,7 @@ import io.noties.markwon.image.AsyncDrawable
 import io.noties.markwon.image.AsyncDrawableSpan
 import io.noties.markwon.image.ImageSizeResolver
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -955,26 +956,40 @@ class ReadActivityViewModel : ViewModel() {
         try {
             // Expansion belongs inside the same try/finally as fetching. If the coroutine
             // is cancelled while waiting for this mutex, the loading marker must still clear.
+            var expansionError: Exception? = null
             chapterExpandMutex.withLock {
                 val preSize = book.size()
                 while (index >= book.size()) {
-                    if (hasExpanded.contains(book.size())) break
-                    hasExpanded += book.size()
+                    val expansionIndex = book.size()
+                    if (hasExpanded.contains(expansionIndex)) break
+                    if (expansionIndex <= 0) {
+                        expansionError = IllegalStateException("No chapters are available to expand from.")
+                        break
+                    }
+                    hasExpanded += expansionIndex
                     try {
-                        book.expand(book.getChapterData(book.size() - 1, reload = false))
+                        book.expand(book.getChapterData(expansionIndex - 1, reload = false))
                     } catch (cancelled: CancellationException) {
+                        hasExpanded.remove(expansionIndex)
                         throw cancelled
-                    } catch (t: Throwable) {
-                        logError(t)
+                    } catch (error: Exception) {
+                        // Allow the same expansion to be retried after a transient network failure.
+                        hasExpanded.remove(expansionIndex)
+                        expansionError = error
+                        logError(error)
+                        break
                     }
                 }
                 if (preSize != book.size()) updateChapters()
             }
 
-            // If we are still out of bounds then return no more chapters.
+            // If expansion failed, expose a retryable failure instead of permanently marking
+            // this chapter as the end of the novel.
             if (index >= book.size()) {
                 chapterMutex.withLock {
-                    chapterData[index] = if (index == book.size()) {
+                    chapterData[index] = expansionError?.let {
+                        Resource.Failure(it, "Unable to load more chapters. Tap to retry.")
+                    } ?: if (index == book.size()) {
                         Resource.Failure(
                             null,
                             context?.getString(R.string.no_more_chapters) ?: "ERROR"
@@ -1078,9 +1093,12 @@ class ReadActivityViewModel : ViewModel() {
                 chapterData[index] = throwableToResource(t)
             }
         } finally {
-            chapterMutex.withLock {
-                loading -= index
-                if (notify) notifyChapterUpdate(index)
+            // Cancellation must not leave the chapter permanently marked as loading.
+            withContext(NonCancellable) {
+                chapterMutex.withLock {
+                    loading -= index
+                    if (notify) notifyChapterUpdate(index)
+                }
             }
         }
     }

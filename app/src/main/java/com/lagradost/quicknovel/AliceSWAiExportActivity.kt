@@ -69,6 +69,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
     private var progressStatus by mutableStateOf("Waiting for the export to start…")
     private var finished by mutableStateOf(false)
     private var stopped by mutableStateOf(false)
+    private var partialEpubSaved by mutableStateOf(true)
     private var failed by mutableStateOf(false)
     private var paused by mutableStateOf(false)
     private var workObserver: Observer<List<WorkInfo>>? = null
@@ -88,6 +89,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
             ?: "Waiting for the export to start…"
         finished = savedInstanceState?.getBoolean("export_finished") ?: false
         stopped = savedInstanceState?.getBoolean("export_stopped") ?: false
+        partialEpubSaved = savedInstanceState?.getBoolean("export_partial_epub_saved") ?: true
         failed = savedInstanceState?.getBoolean("export_failed") ?: false
         paused = savedInstanceState?.getBoolean("export_paused") ?: false
         val bookUrl = intent.getStringExtra(EXTRA_BOOK_URL)?.takeIf {
@@ -202,8 +204,10 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                                     )
                                 ) {
                                     Text(
-                                        if (stopped) {
-                                            "Your partial translated EPUB has been saved in the QuickNovel library. You can resume later by exporting the remaining chapters."
+                                        if (stopped && partialEpubSaved) {
+                                            "Your partial translated EPUB has been saved in the QuickNovel library. Start the export again to continue; completed chapter checkpoints will be reused."
+                                        } else if (stopped) {
+                                            "The export stopped before any chapters were completed. No partial EPUB was created. You can start the export again when ready."
                                         } else if (finished) {
                                             "Your translated EPUB has been saved in the QuickNovel library."
                                         } else {
@@ -415,6 +419,15 @@ class AliceSWAiExportActivity : AppCompatActivity() {
         activeWorkName = AliceSWAiExportWorker.uniqueWorkName(bookUrl)
         AliceSWAiExportWorker.enqueue(applicationContext, bookUrl, startIndex, endExclusive)
         queued = true
+        finished = false
+        stopped = false
+        partialEpubSaved = true
+        failed = false
+        paused = false
+        progressPercent = 0
+        currentChapter = 0
+        completedChapters = 0
+        totalChapters = 0
         progressStatus = "Queued. Waiting for the export to start…"
         observeExportWork(activeWorkName!!)
     }
@@ -456,7 +469,14 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                     "building_epub" -> "Building your EPUB…"
                     else -> if (currentChapter > 0) "Preparing chapter $currentChapter…" else "Preparing translation…"
                 }
-                WorkInfo.State.SUCCEEDED -> "The translated EPUB is ready."
+                WorkInfo.State.SUCCEEDED -> when {
+                    info.outputData.getBoolean("stopped_by_user", false) &&
+                        !info.outputData.getBoolean("partial_epub_saved", true) ->
+                        "Stopped before any translated chapters were completed."
+                    info.outputData.getBoolean("stopped_by_user", false) ->
+                        "Stopped. Partial AI EPUB saved."
+                    else -> "The translated EPUB is ready."
+                }
                 WorkInfo.State.FAILED -> info.outputData.getString("error") ?: "The export failed. Check the notification for details."
                 WorkInfo.State.CANCELLED -> "The export was cancelled."
                 WorkInfo.State.BLOCKED -> "Waiting for another export to finish…"
@@ -464,6 +484,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
             paused = info.state == WorkInfo.State.RUNNING && stage == "paused"
             finished = info.state == WorkInfo.State.SUCCEEDED
             stopped = finished && info.outputData.getBoolean("stopped_by_user", false)
+            partialEpubSaved = info.outputData.getBoolean("partial_epub_saved", true)
             failed = info.state == WorkInfo.State.FAILED || info.state == WorkInfo.State.CANCELLED
             if (finished && !stopped) progressPercent = 100
         }
@@ -484,6 +505,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
         outState.putString("export_status", progressStatus)
         outState.putBoolean("export_finished", finished)
         outState.putBoolean("export_stopped", stopped)
+        outState.putBoolean("export_partial_epub_saved", partialEpubSaved)
         outState.putBoolean("export_failed", failed)
         outState.putBoolean("export_paused", paused)
         super.onSaveInstanceState(outState)

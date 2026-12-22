@@ -203,6 +203,33 @@ class AliceSWAiExportWorker(
                 )
             }
 
+            if (stoppedByUser && completed == 0 &&
+                !AiTranslationEpubManager.hasAnyTranslatedChapter(applicationContext, book)
+            ) {
+                setProgress(
+                    Data.Builder()
+                        .putInt("completed", 0)
+                        .putInt("total", selected.count())
+                        .putInt("current_chapter", 0)
+                        .putString("stage", "stopped_empty")
+                        .build()
+                )
+                postTerminalNotification(
+                    title = "AI EPUB export stopped",
+                    message = "${book.title}: no translated chapters were completed, so no partial EPUB was created."
+                )
+                QuickNovelDiagnostics.event(
+                    "alice_sw_ai_epub_stopped_empty",
+                    "book=${book.title} selectedChapters=${selected.count()}"
+                )
+                return Result.success(
+                    Data.Builder()
+                        .putBoolean("stopped_by_user", true)
+                        .putBoolean("partial_epub_saved", false)
+                        .build()
+                )
+            }
+
             setProgress(Data.Builder().putInt("completed", completed).putInt("total", selected.count()).putInt("current_chapter", 0).putString("stage", "cover").build())
             if (!AiTranslationEpubManager.hasExportCover(applicationContext, book)) {
                 book.posterUrl?.let { coverUrl ->
@@ -252,6 +279,7 @@ class AliceSWAiExportWorker(
             Result.success(
                 Data.Builder()
                     .putBoolean("stopped_by_user", stoppedByUser)
+                    .putBoolean("partial_epub_saved", stoppedByUser)
                     .build()
             )
         } catch (cancelled: CancellationException) {

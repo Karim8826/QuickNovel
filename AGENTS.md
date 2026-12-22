@@ -485,9 +485,11 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Verify ordinary downloads are not mislabeled as AI.
 
 ### Priority 3 — general app audit (in progress)
-- [x] First audit batch: cancellation propagation in shared suspend helpers, API rate-limit locking, AI translation failure visibility/retry, and bounded reader prefetch preparation. Regression tests added; current CI verification pending.
-- [x] Native WorkManager payload recovery: full request metadata is persisted outside WorkManager's 10 KB input limit and referenced by durable input data; payload is retained through retries and removed only after successful processing. Source-level tests added; process-death device acceptance remains pending.
-- [x] Native downloader cancellation now returns the in-memory status to Idle while preserving incomplete chapter checkpoints, allowing a stopped worker to resume.
+- [x] First audit batch: cancellation propagation in shared suspend helpers, API rate-limit locking, AI translation failure visibility/retry, and bounded reader prefetch preparation. JVM tests/build and AliceSW live smoke passed in run `51095071620`.
+- [x] Native WorkManager payload recovery: request metadata is persisted outside WorkManager's 10 KB input limit and referenced by durable input data; payload is retained through retries and removed only after successful processing. JVM serialization/BitSet tests passed in run `51095071620`; process-death device acceptance remains pending.
+- [x] Native downloader cancellation returns in-memory status to Idle while preserving incomplete chapter checkpoints.
+- [x] Reader chapter expansion can now retry after transient errors; cancellation clears loading state under NonCancellable cleanup.
+- [x] AI EPUB Stop with zero completed chapters now reports honestly and avoids trying to build an empty EPUB; existing saved checkpoints are detected before deciding whether a partial EPUB exists.
 - [ ] Review remaining cancellation handling, WorkManager/native download recovery, crashes, ANRs, memory/CPU, UI responsiveness, and background work.
 - [ ] Review navigation, reader, downloads, persistence, and error states.
 - [ ] Review small-screen UI, themes, long titles, scrolling, and accessibility.
@@ -503,14 +505,22 @@ These are outstanding verification tasks, not proof that every item is currently
 
 ## 11. Change log
 
-### 2026-12-22 — Durable WorkManager payloads and native cancellation recovery (CI pending)
+### 2026-12-22 — Reader expansion and empty AI EPUB stop recovery (CI pending)
+- Chapter expansion now removes its in-flight marker when a transient error or cancellation occurs. Failed expansion becomes a retryable reader error instead of being permanently cached as end-of-book; a failed expansion is not retried in a tight loop.
+- Chapter loading cleanup now uses `NonCancellable` so cancellation cannot leave a permanent loading marker.
+- AI EPUB export now checks for any valid saved chapter checkpoint before finalizing a user-stopped job. If none exist, it returns a successful stopped state with `partial_epub_saved=false`, rather than failing repeatedly on an empty EPUB.
+- Activity text/state distinguishes a saved partial EPUB from a stop before any chapter completed; re-running the export reuses saved chapter checkpoints.
+- Build and runtime verification pending. WTR-Lab remains untouched.
+
+
+### 2026-12-22 — Durable WorkManager payloads and native cancellation recovery (CI verified)
 - Replaced the process-local `ConcurrentHashMap` payload handoff with serialized, durable payload records in app SharedPreferences. WorkManager input now contains only a stable payload key, so the 10 KB WorkManager Data limit is not exceeded and the request can be reconstructed after Android kills the process.
 - Payloads are committed before enqueue, retained while work is running/retrying, and removed only after successful completion or terminal failure. Missing payloads now fail explicitly instead of silently returning success. Refresh-download and bookmark-refresh batches use the same durable path.
 - Implemented the previously unreachable `DownloadFileWorkManager.download()` method; it no longer throws `NotImplementedError`.
 - Native downloader cancellation now resets the active in-memory state to `Idle` while preserving pending chapters and completed file checkpoints, so a rescheduled worker can resume in the same process.
 - Added pure JVM coverage for serialized payload round-tripping and selected-chapter BitSet restoration.
 - Removed unreachable AI context-cache branches and stopped including raw provider exception messages in diagnostic events.
-- This batch still requires JVM/Android build verification and device-level process-death acceptance. It does not complete the general application audit.
+- CI run [51095071620](https://github.com/Karim8826/QuickNovel/actions/runs/51095071620) passed JVM unit tests, debug APK build, artifact upload, and AliceSW live API smoke. Artifact `quicknovel-ai-translation-debug`, ID `17562633601`, 63,930,554 bytes, SHA-256 `b00854c2eaa7bd2956334102d33d06ad4b5ca0f1f75b352a7e30db7cee2face7`. Device-level process-death acceptance remains pending; this does not complete the general application audit.
 
 
 ### 2026-12-22 — General application audit: cancellation and reader loading (implementation committed; CI pending)

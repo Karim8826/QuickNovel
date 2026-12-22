@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** Separate AI EPUB identity; native AliceSW downloads are never overwritten. */
 object AiTranslationEpubManager {
     private val bookLocks = ConcurrentHashMap<Int, Mutex>()
+    private val translatedChapterFilePattern = Regex("^ai_translated_(\\d+)\\.txt$")
 
     private data class SavedChapter(val index: Int, val title: String, val html: String)
 
@@ -269,6 +270,24 @@ object AiTranslationEpubManager {
         }
     }
 
+    /** True when at least one valid translated chapter checkpoint exists for this book. */
+    suspend fun hasAnyTranslatedChapter(context: Context, book: AliceSWExportBook): Boolean =
+        withContext(Dispatchers.IO) {
+            val handle = files(context, book.title, book.author)
+            bookLocks.getOrPut(handle.id) { Mutex() }.withLock {
+                BookFiles.readDeleteFileLock.withLock {
+                    migrateLegacyChapters(context, book.title, book.author, handle)
+                    handle.directoryFile().listFiles()?.any { file ->
+                        file.isFile &&
+                            translatedChapterFilePattern.matches(file.name) &&
+                            runCatching {
+                                AiEpubCheckpointValidator.isValid(file.readText(Charsets.UTF_8))
+                            }.getOrDefault(false)
+                    } == true
+                }
+            }
+        }
+
     suspend fun finalizeExport(context: Context, book: AliceSWExportBook, sourceUrl: String) {
         finalizeAiEpub(
             context, book.title, book.author, sourceUrl, book.posterUrl,
@@ -291,7 +310,7 @@ object AiTranslationEpubManager {
                 migrateLegacyChapters(context, name, author, handle)
                 val translatedFiles = handle.directoryFile().listFiles()
                     ?.mapNotNull { file ->
-                        val match = Regex("^ai_translated_(\\d+)\\.txt$").matchEntire(file.name)
+                        val match = translatedChapterFilePattern.matchEntire(file.name)
                             ?: return@mapNotNull null
                         match.groupValues[1].toIntOrNull()?.let { it to file }
                     }
