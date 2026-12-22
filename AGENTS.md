@@ -526,7 +526,7 @@ These are outstanding verification tasks, not proof that every item is currently
 ## 11. Change log
 
 ### 2026-12-22 — Android Lint blockers, encrypted settings cache, and reader index hardening (CI pending)
-- Replaced API-24-only map/set methods in the reader, AI settings/context, and AliceSW catalogue merge.
+- Replaced API-24-only map/set methods in the reader, AI settings/context, and AliceSW catalogue merge. Pre-push review caught two missed one-line call sites and corrected them before the next build.
 - Added explicit POST_NOTIFICATIONS and app notification-enabled checks before posting normal download notifications.
 - Moved reader back handling to OnBackPressedDispatcher/OnBackPressedCallback for predictive-back compatibility while preserving volume-key handling.
 - Cached EncryptedSharedPreferences and its MasterKey to avoid rebuilding encryption infrastructure on every settings/key-status read.

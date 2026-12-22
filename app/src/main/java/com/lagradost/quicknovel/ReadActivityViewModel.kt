@@ -695,7 +695,7 @@ class ReadActivityViewModel : ViewModel() {
     private val chapterExpandMutex = Mutex()
 
     // Scroll callbacks can schedule overlapping prefetch windows from different coroutines.
-    private val requested: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    private val requested: MutableSet<Int> = Collections.synchronizedSet(HashSet<Int>())
     private val chapterLoadSemaphore = Semaphore(3)
 
     private val loading: HashSet<Int> = hashSetOf()

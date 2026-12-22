@@ -494,7 +494,11 @@ class AiTranslationManager(context: Context) {
         if (summary.isBlank() && additions.isEmpty()) return false
 
         if (summary.isNotBlank()) novelContext.summaries[chapterIndex.toString()] = summary
-        additions.forEach { (source, target) -> novelContext.glossary.putIfAbsent(source, target) }
+        additions.forEach { (source, target) ->
+            if (!novelContext.glossary.containsKey(source)) {
+                novelContext.glossary[source] = target
+            }
+        }
         return true
     }
 

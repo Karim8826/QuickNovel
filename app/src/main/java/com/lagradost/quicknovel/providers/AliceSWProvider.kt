@@ -341,7 +341,7 @@ object AliceSWProvider : MainAPI() {
         val merged = LinkedHashMap<String, SearchResponse>()
         resultSets.flatten().forEach { result ->
             // The provider's API URLs contain the stable AliceSW book ID.
-            merged.putIfAbsent(result.url, result)
+            if (!merged.containsKey(result.url)) merged[result.url] = result
         }
         return merged.values.toList()
     }
