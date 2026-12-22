@@ -713,3 +713,11 @@ These are outstanding verification tasks, not proof that every item is currently
 - The failed run produced no APK artifact. The corrected source and this bible entry are committed together; the replacement Actions run must pass Kotlin compilation, JVM unit tests, debug APK assembly, and artifact upload before the build is considered complete.
 - The worker review confirms it checks the persisted pause/stop command between chapters, keeps existing translated chapter checkpoints, skips chapters whose checkpoint validates, and finalizes the EPUB from saved checkpoints after a user stop. Device-level pause/stop and partial EPUB reading remain unverified.
 - No WTR-Lab files or behavior were changed.
+
+
+### 2026-12-22 — Repair incomplete reader translation call-site update
+- Actions run `51106532633` for commit `28a6a5707619d866814b66647103abd5a55d08d3` failed at `:app:compileDebugKotlin` with `ReadActivityViewModel.kt:1319: No value passed for parameter 'chapterIndex'`. The independent live AliceSW API/reader smoke job passed; no APK was produced.
+- Root cause: the AI reader translation function was changed to require the actual chapter index and the normal chapter-load call was updated, but the second call in `reloadMLForAllChapters()` was missed.
+- Fixed the cache-retranslation call to pass `entry.key`, the chapter index that identifies that cached chapter. Confirmed the source has exactly two calls to the private reader `translate(...)` function and both supply the chapter index.
+- This was a build-blocking oversight from the previous patch. Do not mark the audit or release build complete until the replacement workflow passes unit tests, Android lint, debug APK assembly, and artifact upload.
+- WTR-Lab remains untouched.

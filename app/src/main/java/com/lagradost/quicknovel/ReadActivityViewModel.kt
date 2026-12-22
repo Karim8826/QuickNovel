@@ -1316,7 +1316,8 @@ class ReadActivityViewModel : ViewModel() {
                 try {
                     translate(
                         success.originalRendered,
-                        success.originalSpans
+                        success.originalSpans,
+                        entry.key
                     ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
                         _loadingStatus.postValue(
                             Resource.Loading(
