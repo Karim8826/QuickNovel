@@ -435,7 +435,7 @@ Snapshot date: **2026-12-21**. Refresh from GitHub before relying on it.
 - No physical-device/emulator runtime test has been established.
 - This snapshot will be refreshed again after the current review fixes are committed and their workflow finishes.
 - The branch may have changed since this snapshot. Always inspect current HEAD and current Actions state before new implementation or reporting.
-- Latest inspected branch HEAD: `596813152e44c9b158e09f78ecf79ddbaad9078a` (2026-12-22). Latest run `51001738166` failed at `:app:compileDebugKotlin` because `discoverActiveExport()` declared `existing` twice (the WorkInfo/range Pair and the destructured WorkInfo). The live AliceSW API/rendered-reader smoke test passed, but JVM test job failed at compilation; APK build/upload were skipped and no artifact exists.
+- Latest inspected branch HEAD at the time of this log: `46ccf20822f271271985516de96b099b2f8865ea` (2026-12-22). Run `51001738166` failed at `:app:compileDebugKotlin` because `discoverActiveExport()` declared `existing` twice (the WorkInfo/range Pair and the destructured WorkInfo). Its live AliceSW API/rendered-reader smoke test passed, but Kotlin compilation failed before JVM tests; APK build/upload were skipped and no artifact exists. The duplicate declaration was corrected in `46ccf20822f271271985516de96b099b2f8865ea`; run `51005558410` was then in progress when the additional partial-stop UI defect was found. The partial-stop correction is committed separately after that run and requires its own build verification.
 
 Useful links:
 - Branch: https://github.com/Karim8826/QuickNovel/tree/feature/ai-translation-modes
@@ -496,6 +496,13 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Regression-test the protected WTR-Lab features after the search fix.
 
 ## 11. Change log
+
+### 2026-12-22 — Partial-stop result semantics audit
+- A second review of the exporter found a user-visible state bug: the worker finalized an EPUB after a cooperative Stop and wrote progress stage `stopped`, but returned a generic success with no terminal output marker. The Activity treated every SUCCEEDED WorkInfo as a full completion, showing 100% and “EPUB ready” for a partial export.
+- Fixed the worker to return `stopped_by_user` in WorkManager output data. The Activity now renders a distinct “Partial EPUB saved” state, keeps the actual completed-range percentage, and explains that saved chapters remain available. The stopped state is also saved across Activity recreation.
+- This is a source-level correction; the in-progress build for commit `46ccf20822f271271985516de96b099b2f8865ea` does not include this additional fix. A new build must verify both this change and the prior compile-collision correction.
+- Runtime verification of stopping mid-chapter, partial EPUB readability, and resuming remaining chapters is still pending.
+- No WTR-Lab files or behavior were changed.
 
 ### 2026-12-22 — Follow-up compile failure diagnosis and correction
 - Inspected the complete failed Actions job log for run `51001738166` (commit `596813152e44c9b158e09f78ecf79ddbaad9078a`). The failure was not a WorkManager API issue: Kotlin reported conflicting local declarations named `existing` at lines 374 and 391 in `AliceSWAiExportActivity.kt`.

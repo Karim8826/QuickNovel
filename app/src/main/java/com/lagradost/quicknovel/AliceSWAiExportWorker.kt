@@ -245,7 +245,11 @@ class AliceSWAiExportWorker(
                 Data.Builder().putInt("completed", completed).putInt("total", selected.count())
                     .putString("stage", if (stoppedByUser) "stopped" else "complete").build()
             )
-            Result.success()
+            Result.success(
+                Data.Builder()
+                    .putBoolean("stopped_by_user", stoppedByUser)
+                    .build()
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
