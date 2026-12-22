@@ -532,6 +532,7 @@ These are outstanding verification tasks, not proof that every item is currently
 - Cached EncryptedSharedPreferences and its MasterKey to avoid rebuilding encryption infrastructure on every settings/key-status read.
 - Marked new English fallback resources non-translatable and moved AI reader labels out of hardcoded layout text. The model settings now explain free-tier-only/no-paid-fallback behavior and Gemini free-tier data-use terms.
 - Passed the actual chapter index to AI translation instead of deriving it from the first text span; added a Chinese-source non-empty-content regression test.
+- Escaped the Gemini privacy notice apostrophe for Android resource parsing and made update-format placeholders positional in default/Turkish resources.
 - Replaced default-locale-sensitive formatting/case conversions in app and vendored EPUB/UMD parsing code with Locale.US/Locale.ROOT.
 - Added a one-time Lint baseline generation step. The generated baseline must be reviewed and committed; do not regenerate it on every build.
 - JVM tests and AliceSW live smoke passed in run [51099131464](https://github.com/Karim8826/QuickNovel/actions/runs/51099131464); Lint blockers and legacy translation debt are being addressed in this batch.
