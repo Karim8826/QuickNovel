@@ -435,6 +435,7 @@ Snapshot date: **2026-12-21**. Refresh from GitHub before relying on it.
 - No physical-device/emulator runtime test has been established.
 - This snapshot will be refreshed again after the current review fixes are committed and their workflow finishes.
 - The branch may have changed since this snapshot. Always inspect current HEAD and current Actions state before new implementation or reporting.
+- Latest inspected branch HEAD: `596813152e44c9b158e09f78ecf79ddbaad9078a` (2026-12-22). Latest run `51001738166` failed at `:app:compileDebugKotlin` because `discoverActiveExport()` declared `existing` twice (the WorkInfo/range Pair and the destructured WorkInfo). The live AliceSW API/rendered-reader smoke test passed, but JVM test job failed at compilation; APK build/upload were skipped and no artifact exists.
 
 Useful links:
 - Branch: https://github.com/Karim8826/QuickNovel/tree/feature/ai-translation-modes
@@ -495,6 +496,15 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Regression-test the protected WTR-Lab features after the search fix.
 
 ## 11. Change log
+
+### 2026-12-22 — Follow-up compile failure diagnosis and correction
+- Inspected the complete failed Actions job log for run `51001738166` (commit `596813152e44c9b158e09f78ecf79ddbaad9078a`). The failure was not a WorkManager API issue: Kotlin reported conflicting local declarations named `existing` at lines 374 and 391 in `AliceSWAiExportActivity.kt`.
+- Root cause: the discovery query stored a `Pair<WorkInfo, Pair<Int, Int>>` in `existing`, then destructured the same identifier into a second local `existing`. This was a compile-time naming collision introduced in the attempted fix.
+- Corrected the discovery code to use one unambiguous `activeWorkInfo` value. It still filters to RUNNING/ENQUEUED/BLOCKED work and requires valid start/end range tags before reopening the job.
+- Verification for failed run `51001738166`: live AliceSW API/rendered-reader smoke test **passed**; Kotlin compilation **failed**; JVM unit-test task **failed before tests could run**; APK build and artifact upload **skipped**; artifact **none**. Do not treat this run as a successful verification.
+- A new Actions run must compile the corrected code, execute JVM tests, build the debug APK, and upload/verify the artifact before this batch is called build-verified. Activity/worker runtime controls and physical-device behavior remain unverified until tested.
+- This failure is recorded explicitly so a future agent does not repeat the false assumption that the preceding tag-based correction compiled.
+- No WTR-Lab files or behavior were changed.
 
 ### 2026-12-22 — AI download lifecycle and freshness controls (implementation queued for verification)
 - User confirmed Stop must finalize the partial AI download rather than discard it. Pause must retain the active job and completed checkpoints.

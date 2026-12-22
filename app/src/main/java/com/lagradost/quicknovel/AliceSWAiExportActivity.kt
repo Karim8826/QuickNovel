@@ -371,7 +371,7 @@ class AliceSWAiExportActivity : AppCompatActivity() {
     /** Reopen an existing background export instead of presenting a second range picker. */
     private fun discoverActiveExport(bookUrl: String) {
         lifecycleScope.launch {
-            val existing = withContext(Dispatchers.IO) {
+            val activeWorkInfo = withContext(Dispatchers.IO) {
                 runCatching {
                     WorkManager.getInstance(applicationContext)
                         .getWorkInfosByTag(AliceSWAiExportWorker.bookWorkTag(bookUrl)).get()
@@ -380,16 +380,17 @@ class AliceSWAiExportActivity : AppCompatActivity() {
                                 info.state != WorkInfo.State.ENQUEUED &&
                                 info.state != WorkInfo.State.BLOCKED
                             ) return@firstNotNullOfOrNull null
-                            val start = info.tags.firstOrNull { it.startsWith("alicesw-ai-start-") }
-                                ?.substringAfter("alicesw-ai-start-")?.toIntOrNull() ?: return@firstNotNullOfOrNull null
-                            val end = info.tags.firstOrNull { it.startsWith("alicesw-ai-end-") }
-                                ?.substringAfter("alicesw-ai-end-")?.toIntOrNull() ?: return@firstNotNullOfOrNull null
-                            info to (start to end)
+                            val hasValidRangeTags =
+                                info.tags.any { it.removePrefix("alicesw-ai-start-").toIntOrNull() != null &&
+                                    it.startsWith("alicesw-ai-start-") } &&
+                                info.tags.any { it.removePrefix("alicesw-ai-end-").toIntOrNull() != null &&
+                                    it.startsWith("alicesw-ai-end-") }
+                            if (!hasValidRangeTags) return@firstNotNullOfOrNull null
+                            info
                         }
                 }.getOrNull()
             } ?: return@launch
-            val (existing, _) = existing
-            activeWorkId = existing.id.toString()
+            activeWorkId = activeWorkInfo.id.toString()
             activeWorkName = AliceSWAiExportWorker.uniqueWorkName(bookUrl)
             queued = true
             observeExportWork(activeWorkName!!)
