@@ -51,27 +51,7 @@ jobs:
             fi
           done
           exit 1
-      - name: Generate Android Lint baseline
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            if ./gradlew --no-daemon --refresh-dependencies updateLintBaseline; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "Lint baseline generation attempt $attempt failed; retrying."
-              sleep 20
-            fi
-          done
-          exit 1
-      - name: Upload Android Lint baseline
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: quicknovel-android-lint-baseline
-          path: app/lint-baseline.xml
-          if-no-files-found: ignore
-      - name: Run Android Lint
+      - name: Run Android Lint against committed baseline
         shell: bash
         run: |
           for attempt in 1 2 3; do

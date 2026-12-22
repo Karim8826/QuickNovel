@@ -1,0 +1,345 @@
+<?xml version="1.0" encoding="utf-8"?>
+<issues format="6" by="lint 9.2.1" type="baseline" client="gradle" dependencies="false" name="AGP (9.2.1)" variant="all" version="9.2.1">
+    <issue id="MissingTranslation" message="&quot;active_providers&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="14" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;search_chapters_hint&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="16" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;none&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="19" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;action_bar_up_description&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="20" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;error_outside_chapter&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="23" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;download_from_chapter&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="29" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;download_ml&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="30" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;download_ml_long&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="31" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;select_location&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="54" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;search&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="58" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;selected_format&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="59" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;general&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="60" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;overall&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="61" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;info&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="62" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;all&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="63" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;app_settings&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="64" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;advanced_search&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="66" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;advanced_search_desc&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="67" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;show_app_updates&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="68" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;show_app_updates_desc&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="69" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;external_reader&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="70" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;external_reader_desc&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="71" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;remove_bloat&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="72" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;remove_bloat_desc&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="73" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;check_for_update&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="74" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;translating&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="75" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;read_epub&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="129" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;has_read&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="136" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;not_read&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="137" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;tab_translation&quot; is not translated in &quot;ru&quot; (Russian) or &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="140" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;reader_settings&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="148" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;backup_location&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="188" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;logcat_success&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="193" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;color&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="203" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;transparency&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="204" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;luminance&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="205" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;color_wheel&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="210" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;remove_from_bookmarks_format&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="213" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;stop&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="219" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;download_in_progress&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="238" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;not_downloaded&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="242" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;manage&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="243" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;refresh&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="253" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;recently_checked_sort&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="254" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;recently_visisted_sort&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="255" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;alpha_sort&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="256" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;release_sort&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="257" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;download_sort&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="258" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;download_perc&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="259" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;recently_updated_sort&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="260" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;chapter_sort&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="261" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;logcat_path_key&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="275" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;epub_path_key&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="276" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;backup_path_key&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="277" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;selectable_text&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="281" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;sleep_timer&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="282" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;sleep_format&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="283" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;sleep_format_stop&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="284" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;google_translate&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="285" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;online_translate&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="286" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;ai_translation_enable&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="287" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;ai_translation_setup&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="288" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;translate_from&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="289" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;translate_to&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="290" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;toWhatLanguague&quot; is not translated in &quot;ru&quot; (Russian) or &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="291" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;start_chapter&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="292" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;tts_speed&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="293" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;tts_pitch&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="294" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;close&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="296" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;clear&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="297" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;copylog&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="298" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;save&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="299" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;history&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="300" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;explore&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="301" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;unable_to_download_language&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="302" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;toast_copied&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="305" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;clipboard_too_large&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="306" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;clipboard_permission_error&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="307" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;clipboard_unknown_error&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="308" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;show_log_cat&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="309" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;log_cat&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="310" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;log_cat_location&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="311" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;unread&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="312" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;bookmarks&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="313" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;bookmark&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="314" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;read&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="315" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;import_epub&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="316" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;import_epubs&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="317" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;show_authors_notes&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="318" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;connection_timeout&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="321" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;cannot_conect&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="322" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;error_loading&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="323" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;operation_no_implemented&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="324" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;conection_error&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="325" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;got_null_data&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="326" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;permission_error&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="327" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;tts_language_error&quot; is not translated in &quot;es&quot; (Spanish) or &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="328" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;unknown&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="331" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;chapter&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="332" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;no_update_found&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="333" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;search_downloads&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="335" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;chapters&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="336" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;paragraph_spacing&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="337" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;more_spacing&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="338" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;less_spacing&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="339" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;unable_to_inflate&quot; is not translated in &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="340" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;skip_update&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="341" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;update_notification_downloading&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="342" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;apk_installer_settings&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="343" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;apk_installer_settings_des&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="344" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;apk_installer_legacy&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="345" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;apk_installer_package_installer&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="346" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;spoilers&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="347" column="13" />
+    </issue>
+    <issue id="MissingTranslation" message="&quot;max_concurrent_downloads&quot; is not translated in &quot;ru&quot; (Russian), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish)">
+        <location file="src/main/res/values/strings.xml" line="348" column="13" />
+    </issue>
+</issues>

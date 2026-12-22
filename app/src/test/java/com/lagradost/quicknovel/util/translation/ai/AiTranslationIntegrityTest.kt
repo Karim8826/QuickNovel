@@ -102,6 +102,14 @@ class AiTranslationIntegrityTest {
     }
 
     @Test
+    fun untranslatedSourceDetectionRejectsShortCommonChineseFragmentsAndParticles() {
+        assertTrue(AiTranslationIntegrity.containsObviousUntranslatedSource("English 但是", "zh"))
+        assertTrue(AiTranslationIntegrity.containsObviousUntranslatedSource("English 的", "zh"))
+        assertTrue(AiTranslationIntegrity.containsObviousUntranslatedSource("English 未翻译", "zh"))
+        assertTrue(AiTranslationIntegrity.containsObviousUntranslatedSource("English 你好", "zh"))
+    }
+
+    @Test
     fun untranslatedSourceDetectionAllowsShortNamesAndIgnoresOtherLanguages() {
         assertFalse(AiTranslationIntegrity.containsObviousUntranslatedSource("Li Wei and 小龙", "zh"))
         assertFalse(AiTranslationIntegrity.containsObviousUntranslatedSource("This is English text", "auto"))

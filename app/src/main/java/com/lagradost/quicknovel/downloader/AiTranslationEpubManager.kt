@@ -10,6 +10,7 @@ import com.lagradost.quicknovel.DOWNLOAD_OFFSET
 import com.lagradost.quicknovel.DOWNLOAD_TOTAL
 import com.lagradost.quicknovel.QuickBook
 import com.lagradost.quicknovel.providers.AliceSWExportBook
+import com.lagradost.quicknovel.util.translation.ai.AiTranslationIntegrity
 import com.lagradost.quicknovel.ui.common.ImmutableSearchResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -150,6 +151,12 @@ object AiTranslationEpubManager {
                 migrateLegacyChapters(context, name, author, handle)
                 val safeTitle = chapterTitle.replace('\n', ' ').replace('\r', ' ').trim()
                     .ifBlank { "Chapter ${chapterIndex + 1}" }
+                check(!AiTranslationIntegrity.containsObviousUntranslatedCjk(safeTitle)) {
+                    "The translated chapter title still contains untranslated Chinese text."
+                }
+                check(translatedParagraphs.none { AiTranslationIntegrity.containsObviousUntranslatedCjk(it) }) {
+                    "The translated chapter still contains untranslated Chinese text."
+                }
                 val body = translatedParagraphs.filter { it.isNotBlank() }
                     .joinToString("\n") { "<p>${escapeXmlText(it)}</p>" }
                 check(body.isNotBlank()) { "The translated chapter contains no readable text." }
@@ -312,13 +319,16 @@ object AiTranslationEpubManager {
                     ?.mapNotNull { file ->
                         val match = translatedChapterFilePattern.matchEntire(file.name)
                             ?: return@mapNotNull null
-                        match.groupValues[1].toIntOrNull()?.let { it to file }
+                        val index = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+                        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+                            ?: return@mapNotNull null
+                        if (!AiEpubCheckpointValidator.isValid(text)) return@mapNotNull null
+                        Triple(index, file, text)
                     }
                     ?.sortedBy { it.first }
                     .orEmpty()
-                check(translatedFiles.isNotEmpty()) { "No successfully translated chapters have been saved yet." }
-                val savedChapters = translatedFiles.map { (index, file) ->
-                    val text = file.readText(Charsets.UTF_8)
+                check(translatedFiles.isNotEmpty()) { "No valid translated chapters have been saved yet." }
+                val savedChapters = translatedFiles.map { (index, _, text) ->
                     val split = text.indexOf('\n')
                     check(split > 0 && split < text.lastIndex) { "Saved translated chapter ${index + 1} is incomplete." }
                     val chapterTitle = text.substring(0, split)

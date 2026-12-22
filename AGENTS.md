@@ -736,3 +736,12 @@ These are outstanding verification tasks, not proof that every item is currently
 - Replaced the three remaining default-locale-sensitive ETA format calls in `BookDownloader2` with `Locale.US`.
 - The current CI-generated Lint baseline must be regenerated against this corrected source, reviewed, and committed. The workflow must then stop generating a new baseline on every run.
 - WTR-Lab provider-specific code remains untouched.
+
+
+### 2026-12-22 — Tighten untranslated-fragment checks and make Lint baseline durable
+- The source-language detector previously ignored CJK runs shorter than five characters. This could accept short Chinese particles and phrases such as `的`, `但是`, or `你好` as completed English output. Reduced the general run threshold to three, added common short Chinese fragment/particle checks, and retained the intentional two-character proper-name exception covered by tests. Japanese/Korean source checks use a two-character threshold; Japanese kana in an unrelated Chinese-source sample is not misclassified as Han text.
+- Updated the English translation prompt to explicitly translate short fragments and romanize Chinese names into Latin letters.
+- AI EPUB checkpoint validation now checks both chapter title and body for untranslated source-script text. New saves reject invalid title/body content, old invalid checkpoints are ignored during resume and download-state restoration, and EPUB finalization includes only validated checkpoints. This prevents a legacy bad checkpoint from silently reappearing in a partial or resumed EPUB.
+- The reviewed Lint output for commit `45ece72a67a043f5f48507f05613380e31c093a4` contained 114 `MissingTranslation` errors (existing Russian/Spanish/Turkish translation debt) and 565 warnings. The committed baseline contains only those 114 known missing-translation entries; all warnings remain visible in the uploaded Lint report. The baseline intentionally excludes the resolved `NewApi`, `MissingPermission`, `GestureBackNavigation`, and `DefaultLocale` findings.
+- Removed the per-build `updateLintBaseline` and baseline-upload steps. CI now runs Lint against the committed, reviewed `app/lint-baseline.xml`; new findings cannot be silently absorbed by regenerating the baseline.
+- The three BouncyCastle `TrustAllX509TrustManager` findings remain visible as dependency warnings; no permissive trust manager is implemented in QuickNovel's own network code. WTR-Lab source remains unchanged.

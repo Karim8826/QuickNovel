@@ -218,12 +218,15 @@ object BookState {
         if (files.apiName == AI_IMPORT_SOURCE) {
             // Restore original zero-based AliceSW indexes; partial exports must not
             // be shifted to the beginning of the novel after an app restart.
-            out.or(AiEpubCheckpointValidator.chapterIndexes(
-                directoryFiles.orEmpty().asSequence()
-                    .filter { it.isFile }
-                    .map { it.name }
-                    .asIterable()
-            ))
+            val validCheckpointNames = directoryFiles.orEmpty().asSequence()
+                .filter { file ->
+                    file.isFile && runCatching {
+                        AiEpubCheckpointValidator.isValid(file.readText(Charsets.UTF_8))
+                    }.getOrDefault(false)
+                }
+                .map { it.name }
+                .asIterable()
+            out.or(AiEpubCheckpointValidator.chapterIndexes(validCheckpointNames))
             if (out.isEmpty && epubFile.exists()) out.set(0)
             return@withContext out
         }

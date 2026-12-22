@@ -27,6 +27,18 @@ class AiEpubCheckpointValidatorTest {
     }
     
     @Test
+    fun rejectsUntranslatedChineseInCheckpointTitleOrBody() {
+        assertFalse(AiEpubCheckpointValidator.isValid("第一章\\n<p>Translated body</p>"))
+        assertFalse(AiEpubCheckpointValidator.isValid("Chapter 1\\n<p>English text 但是 not translated</p>"))
+        assertFalse(AiEpubCheckpointValidator.isValid("Chapter 1\\n<p>English text 的</p>"))
+    }
+
+    @Test
+    fun allowsShortProperNamesInEnglishCheckpointBody() {
+        assertTrue(AiEpubCheckpointValidator.isValid("Chapter 1\\n<p>Li Wei and 小龙 entered.</p>"))
+    }
+
+    @Test
     fun restoresNonContiguousOriginalChapterIndexes() {
         val indexes = AiEpubCheckpointValidator.chapterIndexes(
             listOf(
