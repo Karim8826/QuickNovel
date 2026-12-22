@@ -2,6 +2,7 @@ package com.lagradost.quicknovel
 
 import com.lagradost.quicknovel.mvvm.Resource
 import com.lagradost.quicknovel.mvvm.logError
+import com.lagradost.quicknovel.mvvm.cancellableRunCatching
 import com.lagradost.quicknovel.mvvm.safeApiCall
 import com.lagradost.quicknovel.ui.common.ImmutableHeadMainPageResponse
 import com.lagradost.quicknovel.ui.common.ImmutableReview
@@ -11,6 +12,7 @@ import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import org.jsoup.Jsoup
 
 data class OnGoingSearch(
@@ -74,44 +76,31 @@ class APIRepository(val api: MainAPI) {
     val tags: List<Pair<String, String>> get() = api.tags
 
 
+    private suspend fun <T> withRateLimitLock(block: suspend () -> T): T =
+        if (api.hasRateLimit) api.rateLimitMutex.withLock { block() } else block()
+
     suspend fun load(url: String, allowCache: Boolean = true): Resource<LoadResponse> {
         return safeApiCall {
-            try {
-                if (api.hasRateLimit) {
-                    api.rateLimitMutex.lock()
-                }
+            withRateLimitLock {
                 val fixedUrl = api.fixUrl(url)
                 val lookingForHash = api.name to fixedUrl
-
-                if (allowCache) {
+                val cachedResponse = if (allowCache) {
                     synchronized(cache) {
-                        for (item in cache) {
-                            // 10 min save
-                            if (item.hash == lookingForHash && (unixTime - item.unixTime) < cacheTimeSec) {
-                                return@safeApiCall item.response
-                            }
-                        }
+                        cache.firstOrNull {
+                            it.hash == lookingForHash && (unixTime - it.unixTime) < cacheTimeSec
+                        }?.response
                     }
-                }
+                } else null
 
-                api.load(fixedUrl)?.also { response ->
-                    // Remove all blank tags as early as possible
+                cachedResponse ?: (api.load(fixedUrl)?.also { response ->
                     val add = SavedLoadResponse(unixTime, response, lookingForHash)
-                    if (allowCache) {
-                        synchronized(cache) {
-                            if (cache.size > cacheSize) {
-                                cache[cacheIndex] = add // rolling cache
-                                cacheIndex = (cacheIndex + 1) % cacheSize
-                            } else {
-                                cache.add(add)
-                            }
-                        }
+                    if (allowCache) synchronized(cache) {
+                        if (cache.size >= cacheSize) {
+                            cache[cacheIndex] = add
+                            cacheIndex = (cacheIndex + 1) % cacheSize
+                        } else cache.add(add)
                     }
-                } ?: throw ErrorLoadingException("No data")
-            } finally {
-                if (api.hasRateLimit) {
-                    api.rateLimitMutex.unlock()
-                }
+                } ?: throw ErrorLoadingException("No data"))
             }
         }
     }
@@ -121,42 +110,28 @@ class APIRepository(val api: MainAPI) {
         allowCache: Boolean = true
     ): Result<ImmutableSearchResponse> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                try {
-                    if (api.hasRateLimit) {
-                        api.rateLimitMutex.lock()
-                    }
+            cancellableRunCatching {
+                withRateLimitLock {
                     val fixedUrl = api.fixUrl(url)
                     val lookingForHash = api.name to fixedUrl
-
-                    if (allowCache) {
+                    val cachedResponse = if (allowCache) {
                         synchronized(cache) {
-                            for (item in cache) {
-                                // 10 min save
-                                if (item.hash == lookingForHash && (unixTime - item.unixTime) < cacheTimeSec) {
-                                    return@runCatching ImmutableSearchResponse.from(item.response)
-                                }
-                            }
+                            cache.firstOrNull {
+                                it.hash == lookingForHash && (unixTime - it.unixTime) < cacheTimeSec
+                            }?.response
                         }
-                    }
+                    } else null
 
-                    val response = api.load(fixedUrl) ?: throw ErrorLoadingException("No data")
-                    val add = SavedLoadResponse(unixTime, response, lookingForHash)
-                    if (allowCache) {
-                        synchronized(cache) {
-                            if (cache.size > cacheSize) {
-                                cache[cacheIndex] = add // rolling cache
+                    cachedResponse?.let(ImmutableSearchResponse::from) ?: run {
+                        val response = api.load(fixedUrl) ?: throw ErrorLoadingException("No data")
+                        val add = SavedLoadResponse(unixTime, response, lookingForHash)
+                        if (allowCache) synchronized(cache) {
+                            if (cache.size >= cacheSize) {
+                                cache[cacheIndex] = add
                                 cacheIndex = (cacheIndex + 1) % cacheSize
-                            } else {
-                                cache.add(add)
-                            }
+                            } else cache.add(add)
                         }
-                    }
-                    /** Do not cache the ImmutableSearchResponse, as it contain stuff that needs updating */
-                    ImmutableSearchResponse.from(response)
-                } finally {
-                    if (api.hasRateLimit) {
-                        api.rateLimitMutex.unlock()
+                        ImmutableSearchResponse.from(response)
                     }
                 }
             }
@@ -168,17 +143,18 @@ class APIRepository(val api: MainAPI) {
         }
     }
 
-    suspend fun searchResult(query: String): Result<List<ImmutableSearchResponse>> = runCatching {
-        api.search(query)?.map(ImmutableSearchResponse::from)
-            ?: throw ErrorLoadingException("No data")
-    }
+    suspend fun searchResult(query: String): Result<List<ImmutableSearchResponse>> =
+        cancellableRunCatching {
+            api.search(query)?.map(ImmutableSearchResponse::from)
+                ?: throw ErrorLoadingException("No data")
+        }
 
     suspend fun loadMainPageResult(
         page: Int,
         mainCategory: String?,
         orderBy: String?,
         tag: String?,
-    ): Result<ImmutableHeadMainPageResponse> = runCatching {
+    ): Result<ImmutableHeadMainPageResponse> = cancellableRunCatching {
         ImmutableHeadMainPageResponse.from(api.loadMainPage(page, mainCategory, orderBy, tag))
     }
 
@@ -188,6 +164,8 @@ class APIRepository(val api: MainAPI) {
     suspend fun loadHtml(url: String): String? {
         return try {
             api.loadHtml(url)?.removeAds()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             logError(e)
             null
@@ -209,7 +187,7 @@ class APIRepository(val api: MainAPI) {
         page: Int,
         data: String?,
     ): Result<PersistentList<ImmutableReview>> {
-        return runCatching {
+        return cancellableRunCatching {
             api.loadReviews(url, page, data).map(ImmutableReview::from).toPersistentList()
         }
     }

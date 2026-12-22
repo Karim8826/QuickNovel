@@ -11,7 +11,6 @@ import android.speech.tts.Voice
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.util.Log
-import android.widget.Toast
 import androidx.annotation.WorkerThread
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.toColorInt
@@ -83,8 +82,11 @@ import io.noties.markwon.html.HtmlPlugin
 import io.noties.markwon.image.AsyncDrawable
 import io.noties.markwon.image.AsyncDrawableSpan
 import io.noties.markwon.image.ImageSizeResolver
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -93,18 +95,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import me.ag2s.epublib.domain.EpubBook
 import me.ag2s.epublib.domain.TOCReference
 import me.ag2s.epublib.epub.EpubReader
 import me.ag2s.epublib.util.zip.AndroidZipFile
-import org.commonmark.node.Node
 import org.jsoup.Jsoup
 import java.io.File
 import java.io.InputStream
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.BitSet
+import java.util.concurrent.ConcurrentHashMap
 import java.util.Locale
 import java.util.concurrent.TimeoutException
 import kotlin.reflect.KClass
@@ -688,7 +692,9 @@ class ReadActivityViewModel : ViewModel() {
     private val chapterMutex = Mutex()
     private val chapterExpandMutex = Mutex()
 
-    private val requested: HashSet<Int> = hashSetOf()
+    // Scroll callbacks can schedule overlapping prefetch windows from different coroutines.
+    private val requested: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    private val chapterLoadSemaphore = Semaphore(3)
 
     private val loading: HashSet<Int> = hashSetOf()
     private val chapterData: HashMap<Int, Resource<LiveChapterData>?> = hashMapOf()
@@ -730,6 +736,7 @@ class ReadActivityViewModel : ViewModel() {
 
     fun refreshChapters() = ioSafe {
         hasExpanded.clear() // will unfuck the rest
+        requested.clear()
         chapterMutex.withLock {
             chapterData.clear()
         }
@@ -747,11 +754,22 @@ class ReadActivityViewModel : ViewModel() {
             if (!notify) (index - initPaddingBottom..index + initPaddingTop)
             else (index - chapterPaddingBottom..index + chapterPaddingTop)
 
-        for (idx in range) {
-            requested += idx
-            loadIndividualChapter(idx, notify = notify, postLoading = postLoading)
+        val newIndices = range.filter { requested.add(it) }
+        coroutineScope {
+            newIndices.map { idx ->
+                async {
+                    try {
+                        chapterLoadSemaphore.withPermit {
+                            loadIndividualChapter(idx, notify = notify, postLoading = postLoading)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        // A cancelled prefetch must be eligible for a later scroll-triggered retry.
+                        requested.remove(idx)
+                        throw cancelled
+                    }
+                }
+            }.awaitAll()
         }
-
     }
 
     private fun updateIndex(index: Int) {
@@ -943,6 +961,8 @@ class ReadActivityViewModel : ViewModel() {
                 try {
                     // we assume that the text is cached
                     book.expand(book.getChapterData(book.size() - 1, reload = false))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (t: Throwable) {
                     logError(t)
                 }
@@ -987,64 +1007,53 @@ class ReadActivityViewModel : ViewModel() {
                 val settings = context?.let { AppSettings(it) }
                 val rawText = preParseHtml(text, settings?.reader?.authorNotes?.get() ?: false)
                 Log.i("QuickNovelChapter", "chapter_parse_start provider=$providerName index=$index rawChars=${rawText.length}")
-                // val renderedBuilder = SpannableStringBuilder()
-                // val lengths : IntArray
-                // val nodes : Array<Node>
-                val parsed: Node
-                var rendered: Spanned
-                val originalRendered: Spanned
-                val originalSpans: ArrayList<TextSpan>
-                var spans: ArrayList<TextSpan>
+                // Markwon is shared by chapter loads, so keep only parse/render under its mutex.
+                val (originalRendered, originalSpans) = markwonMutex.withLock {
+                    val parsed = markwon.parse(rawText)
+                    val rendered = markwon.render(parsed)
+                    rendered to parseTextToSpans(rendered, index)
+                }
 
-                markwonMutex.withLock {
-                    parsed = markwon.parse(rawText)
-                    rendered = markwon.render(parsed)
+                // Image retrieval and translation can take time; neither should hold the
+                // Markwon mutex or block other prefetched chapters from being prepared.
+                for (async in originalRendered.getSpans<AsyncDrawableSpan>()) {
+                    async.drawable.result =
+                        book.loadImageBitmap(async.drawable.destination)?.toDrawable(
+                            Resources.getSystem()
+                        )
+                }
 
-                    spans = parseTextToSpans(rendered, index)
-                    originalSpans = spans
-                    originalRendered = rendered
-
-                    val asyncDrawables = rendered.getSpans<AsyncDrawableSpan>()
-                    for (async in asyncDrawables) {
-                        async.drawable.result =
-                            book.loadImageBitmap(async.drawable.destination)?.toDrawable(
-                                Resources.getSystem()
-                            )
-                    }
-
-                    // WTR-LAB already serves its selected Web/Web+/AI translation.
-                    // Running QuickNovel's own translator here would translate it twice
-                    // and can leave an otherwise successful provider request stuck.
-                    if (providerName.equals("WTR-LAB", ignoreCase = true)) {
-                        Log.i("QuickNovelChapter", "native_translation_skipped provider=WTR-LAB index=$index")
-                    } else {
-                        Log.i("QuickNovelChapter", "native_translation_start provider=$providerName index=$index enabledAI=$aiTranslationEnabled agent=$currentAgent")
-                        translate(
-                            rendered,
-                            spans
-                        ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
-                            val progressText =
-                                "${context?.getString(R.string.translating)} ${
-                                    book.getChapterTitle(
-                                        progressChapter
-                                    )
-                                } ($progressInnerIndex/$progressInnerTotal)"
-                            if (postLoading) {
-                                _loadingStatus.postValue(Resource.Loading(progressText))
-                            } else {
-                                chapterMutex.withLock {
-                                    chapterData[index] =
-                                        Resource.Loading(progressText)
-                                    if (notify) notifyChapterUpdate(index)
-                                }
+                var rendered = originalRendered
+                var spans = ArrayList(originalSpans)
+                // WTR-LAB already serves its selected Web/Web+/AI translation.
+                // Running QuickNovel's own translator here would translate it twice.
+                if (providerName.equals("WTR-LAB", ignoreCase = true)) {
+                    Log.i("QuickNovelChapter", "native_translation_skipped provider=WTR-LAB index=$index")
+                } else {
+                    Log.i("QuickNovelChapter", "native_translation_start provider=$providerName index=$index enabledAI=$aiTranslationEnabled agent=$currentAgent")
+                    val translated = translate(
+                        originalRendered,
+                        spans
+                    ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
+                        val progressText =
+                            "${context?.getString(R.string.translating)} ${
+                                book.getChapterTitle(
+                                    progressChapter
+                                )
+                            } ($progressInnerIndex/$progressInnerTotal)"
+                        if (postLoading) {
+                            _loadingStatus.postValue(Resource.Loading(progressText))
+                        } else {
+                            chapterMutex.withLock {
+                                chapterData[index] = Resource.Loading(progressText)
+                                if (notify) notifyChapterUpdate(index)
                             }
-                        }.let { (mlRender, mlSpans) ->
-                            rendered = mlRender
-                            spans = mlSpans
                         }
                     }
-                    Log.i("QuickNovelChapter", "chapter_parse_success provider=$providerName index=$index spans=${spans.size}")
+                    rendered = translated.first
+                    spans = translated.second
                 }
+                Log.i("QuickNovelChapter", "chapter_parse_success provider=$providerName index=$index spans=${spans.size}")
 
                 LiveChapterData(
                     index = index,
@@ -1061,6 +1070,8 @@ class ReadActivityViewModel : ViewModel() {
             chapterMutex.withLock {
                 chapterData[index] = data
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             // Tasks.await may throw
             QuickNovelDiagnostics.failure(
@@ -1140,24 +1151,16 @@ class ReadActivityViewModel : ViewModel() {
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                // AI translation is an optional enhancement. A provider/parser failure must
-                // never turn a successfully fetched source chapter into a failed chapter.
+                // Never report source-language text as a successful AI translation.
+                // Propagate the failure so the reader shows its persistent failed-chapter
+                // row; tapping that row retries the chapter.
                 QuickNovelDiagnostics.failure(
                     tag = "QuickNovelAI",
-                    operation = "ai_translation_fallback_to_original",
+                    operation = "ai_translation_failed_reader",
                     details = "provider=${AiTranslationSettings.getProvider(appContext)} chapterIndex=$chapterIndex",
                     error = error
                 )
-                // Translation may be running on Dispatchers.IO. Toast must be
-                // created and shown on a thread with the main Looper.
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        appContext,
-                        "AI translation failed. Showing the original chapter text.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-                return text to spans
+                throw error
             }
             // Save only complete AI translations from streamed novels. The manager
             // persists each chapter and rebuilds the EPUB in QuickNovel's normal download
@@ -1246,6 +1249,8 @@ class ReadActivityViewModel : ViewModel() {
             }
 
             return builder to out
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             throw MLException(t)
         }
@@ -1317,6 +1322,8 @@ class ReadActivityViewModel : ViewModel() {
                             )
                         )
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (t: Throwable) {
                     entry.setValue(
                         throwableToResource(t)
@@ -1345,6 +1352,8 @@ class ReadActivityViewModel : ViewModel() {
         } catch (_: TimeoutException) {
             showToast(R.string.unable_to_download_language)
             translationManager.release()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             logError(t)
         }

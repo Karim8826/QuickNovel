@@ -618,6 +618,8 @@ object BookDownloader {
                 BookLimiter.limitDownloads(handle) {
                     runDownload(status = activeStatus, bookPackage = bookPackage, context = context)
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
                 logError(error)
                 BookState.setError(id, error)

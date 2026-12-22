@@ -11,6 +11,7 @@ import com.lagradost.quicknovel.BuildConfig
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.MLException
 import com.lagradost.quicknovel.ui.BaseFragment
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -127,14 +128,14 @@ fun <T> safe(apiCall: () -> T): T? {
 
 @OptIn(ExperimentalContracts::class)
 suspend fun <T> safeAsync(apiCall: suspend () -> T): T? {
-    contract {
-        callsInPlace(apiCall, InvocationKind.AT_MOST_ONCE)
-    }
+    contract { callsInPlace(apiCall, InvocationKind.AT_MOST_ONCE) }
     return try {
         apiCall.invoke()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (throwable: Throwable) {
         logError(throwable)
-        return null
+        null
     }
 }
 
@@ -156,11 +157,12 @@ fun CoroutineScope.launchSafe(
     val obj: suspend CoroutineScope.() -> Unit = {
         try {
             block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             logError(e)
         }
     }
-
     return this.launch(context, start, obj)
 }
 
@@ -245,9 +247,21 @@ suspend fun <T> safeApiCall(
     return withContext(Dispatchers.IO) {
         try {
             Resource.Success(apiCall.invoke())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (throwable: Throwable) {
             logError(throwable)
             throwableToResource(throwable)
         }
+    }
+}
+
+suspend fun <T> cancellableRunCatching(apiCall: suspend () -> T): Result<T> {
+    return try {
+        Result.success(apiCall.invoke())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (throwable: Throwable) {
+        Result.failure(throwable)
     }
 }

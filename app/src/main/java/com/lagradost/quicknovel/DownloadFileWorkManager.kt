@@ -21,6 +21,7 @@ import com.lagradost.quicknovel.downloader.BookRefreshListPayload
 import com.lagradost.quicknovel.downloader.BookState
 import com.lagradost.quicknovel.mvvm.logError
 import com.lagradost.quicknovel.util.cmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -227,6 +228,8 @@ class DownloadFileWorkManager(val context: Context, private val workerParams: Wo
                                         bookPackage = payload.bookPackage
                                     )
                                 }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
                             } catch (t: Throwable) {
                                 logError(t)
                             }
@@ -250,6 +253,8 @@ class DownloadFileWorkManager(val context: Context, private val workerParams: Wo
                                         page = data.page
                                     )
                                 }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
                             } catch (t: Throwable) {
                                 logError(t)
                             }

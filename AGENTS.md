@@ -484,18 +484,42 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Verify native Chinese download remains independent and unchanged.
 - [ ] Verify ordinary downloads are not mislabeled as AI.
 
-### Priority 3 — general app audit
+### Priority 3 — general app audit (in progress)
+- [x] First audit batch: cancellation propagation in shared suspend helpers, API rate-limit locking, AI translation failure visibility/retry, and bounded reader prefetch preparation. Regression tests added; current CI verification pending.
+- [ ] Audit and repair native WorkManager payload persistence so queued downloads survive process death without silently succeeding with missing in-memory payloads.
+- [ ] Review remaining cancellation handling, WorkManager/native download recovery, crashes, ANRs, memory/CPU, UI responsiveness, and background work.
+- [ ] Review navigation, reader, downloads, persistence, and error states.
+- [ ] Review small-screen UI, themes, long titles, scrolling, and accessibility.
+- [ ] Regression-test existing working features affected by shared changes.
+- [ ] Complete the audit, verify a fresh APK artifact, then hand the app to the user for device acceptance testing.
 - [ ] Review crashes, ANRs, memory/CPU, UI responsiveness, and background work.
 - [ ] Review navigation, reader, downloads, persistence, and error states.
 - [ ] Review small-screen UI, themes, long titles, scrolling, and accessibility.
 - [ ] Regression-test existing working features affected by shared changes.
 
-### Deferred WTR-Lab task
+### WTR-Lab search — isolated repair committed; runtime acceptance pending
+- [x] Isolated search request/parser repair committed in `dce0c1ac6fe8d581092c3d1f3d5c29ce0afd1cf8`; uses the upstream `text=` query parameter and URL-encodes reserved characters.
+- [x] Focused WTR-Lab search unit tests are included in the passing JVM test suite on baseline run `51084643075`.
+- [ ] Verify actual WTR-Lab search on a device/account.
+- [ ] Do not modify login, embedded browser, persistent session, catalogue, novel loading, or chapter reading.
 - [ ] Fix WTR-Lab search only, in a separate isolated task.
 - [ ] Do not modify any other WTR-Lab functionality.
 - [ ] Regression-test the protected WTR-Lab features after the search fix.
 
 ## 11. Change log
+
+### 2026-12-22 — General application audit: cancellation and reader loading (implementation committed; CI pending)
+- User explicitly authorized the general application audit before device installation/testing. This is the first source-audit batch; it is not a declaration that the full audit is complete.
+- Baseline inspected: branch `feature/ai-translation-modes`, HEAD `d585af57220a92811410539cd7f235c839609293`. The baseline Actions run `51084643075` passed JVM tests, debug APK assembly/upload, and the AliceSW live API/rendered-reader smoke test.
+- Confirmed that shared suspend helpers converted `CancellationException` into ordinary failures/results. Updated `safeApiCall`, `safeAsync`, `launchSafe`, and `ioWorkSafe` to propagate cancellation. Added a cancellable Result wrapper for API repository operations.
+- Confirmed that `APIRepository` manually unlocked a rate-limit mutex from a `finally` block even when a cancelled coroutine had not acquired it. Replaced manual lock/unlock with structured `Mutex.withLock`; also corrected the rolling cache boundary so its actual maximum matches `cacheSize`.
+- Confirmed that AI reader translation failures returned original source text and made the chapter appear loaded. The reader now propagates AI translation failure into its existing persistent failed-chapter row, whose tap action retries the chapter.
+- Reduced reader prefetch serialization: bounded chapter fetch/parse preparation to three concurrent loads, made the requested-index set thread-safe, and moved image retrieval/translation outside the Markwon parse mutex. AI chapter context/checkpoint ownership remains serialized inside `AiTranslationManager`; this batch does not remove that safeguard.
+- Added cancellation propagation to chapter loading, legacy translation, reader opening, native download execution, and WorkManager refresh operations.
+- Added regression tests for cancelled API rate-limit waiters and suspend cancellation. Current-batch JVM tests/build are pending; do not describe these changes as verified until the new Actions run completes.
+- Further audit remains required, including durable WorkManager payload restoration after process death, native download lifecycle, AI EPUB stop/resume/merge acceptance, provider key tests, navigation/settings/storage/performance review, and full WTR-Lab search runtime acceptance.
+- WTR-Lab was not modified in this batch. The previously committed isolated search repair remains the only WTR-Lab code change permitted.
+
 
 ### 2026-12-22 — Align WTR-Lab search with working upstream provider (verification pending)
 - Compared the fork's current `WtrLabProvider.search()` with the upstream `LagradOst/QuickNovel` implementation on `master` (upstream provider file at blob `f10fd7e5438b8bef9fff5e233de4d593e3fa6918`; source search implementation is `/en/novel-finder?text=...`).

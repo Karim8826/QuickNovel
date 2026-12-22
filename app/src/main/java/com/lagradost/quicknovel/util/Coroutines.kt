@@ -28,6 +28,8 @@ object Coroutines {
         return withContext(Dispatchers.IO) {
             try {
                 work(value)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 logError(e)
                 null
