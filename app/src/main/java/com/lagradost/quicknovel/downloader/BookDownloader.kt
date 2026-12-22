@@ -368,14 +368,23 @@ object BookDownloader {
             }
 
             else -> {
-                DownloadFileWorkManager.startDownload(
-                    BookDownloadPayload(
-                        response = response,
-                        bookPackage = bookPackage
-                    ),
-                    downloadId = id,
-                    context = context ?: return@safe
-                )
+                val appContext = context ?: return@safe
+                if (bookPackage is BookDownloadPackage.PDF) {
+                    // PDDocument is an in-memory object and cannot be serialized into durable WorkManager input.
+                    response.ioSafe {
+                        startNewDownloadOrReturn(
+                            context = appContext,
+                            response = response,
+                            bookPackage = bookPackage,
+                        )
+                    }
+                } else {
+                    DownloadFileWorkManager.startDownload(
+                        data = BookDownloadPayload(response, bookPackage),
+                        downloadId = id,
+                        context = appContext
+                    )
+                }
             }
         }
     }
@@ -619,6 +628,16 @@ object BookDownloader {
                     runDownload(status = activeStatus, bookPackage = bookPackage, context = context)
                 }
             } catch (cancelled: CancellationException) {
+                // A system-stopped worker must leave a resumable state in this process too.
+                // Keep pendingChapters intact; completed chapter files are checkpointed.
+                BookState.updateDownloadState(id) {
+                    copy(
+                        downloadStatus = BookDownloadStatus.Idle,
+                        error = null,
+                        chapterProgress = null,
+                        estimateDownloadTime = null,
+                    )
+                }
                 throw cancelled
             } catch (error: Throwable) {
                 logError(error)

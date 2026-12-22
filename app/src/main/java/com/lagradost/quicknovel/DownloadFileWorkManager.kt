@@ -2,6 +2,7 @@ package com.lagradost.quicknovel
 
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import androidx.annotation.WorkerThread
 import androidx.work.CoroutineWorker
@@ -14,54 +15,171 @@ import androidx.work.WorkerParameters
 import com.lagradost.quicknovel.BookDownloader2Helper.IMPORT_SOURCE
 import com.lagradost.quicknovel.BookDownloader2Helper.IMPORT_SOURCE_PDF
 import com.lagradost.quicknovel.BookDownloader2Helper.generateId
+import com.lagradost.quicknovel.DataStore.getKey
+import com.lagradost.quicknovel.DataStore.getSharedPrefs
 import com.lagradost.quicknovel.downloader.BookDownloadListPayload
+import com.lagradost.quicknovel.downloader.BookDownloadPackage
 import com.lagradost.quicknovel.downloader.BookDownloadPayload
 import com.lagradost.quicknovel.downloader.BookDownloader
 import com.lagradost.quicknovel.downloader.BookRefreshListPayload
 import com.lagradost.quicknovel.downloader.BookState
+import com.lagradost.quicknovel.mvvm.launchSafe
 import com.lagradost.quicknovel.mvvm.logError
+import com.lagradost.quicknovel.ui.common.ImmutableSearchResponse
 import com.lagradost.quicknovel.util.cmap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
+import java.util.BitSet
+import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 
-// This is needed to fix downloads, as newer android versions pause network connections in the background
+private const val PENDING_WORK_FOLDER = "pending_download_work"
+
+/**
+ * WorkManager Data is deliberately small. The full request is stored durably in app preferences
+ * and referenced by a key in WorkManager's own persisted input Data.
+ */
+internal data class PersistedBookResponse(
+    val id: Int,
+    val url: String,
+    val name: String,
+    val apiName: String,
+    val author: String?,
+    val totalChapters: Int?,
+    val timeOfCached: Long,
+)
+
+internal data class PersistedBookPackage(
+    val kind: String,
+    val offset: Int? = null,
+    val chapterBits: List<Long>? = null,
+    val uri: String? = null,
+)
+
+internal data class PersistedBookDownloadPayload(
+    val response: PersistedBookResponse,
+    val bookPackage: PersistedBookPackage,
+)
+
+internal data class PersistedBookDownloadBatch(
+    val payloads: List<PersistedBookDownloadPayload>,
+)
+
+internal data class PersistedBookmarkRefreshBatch(
+    val page: Int,
+    val responses: List<PersistedBookResponse>,
+)
+
+internal fun ImmutableSearchResponse.toPersistedWorkResponse(): PersistedBookResponse =
+    PersistedBookResponse(
+        id = id ?: throw IllegalArgumentException("A background download requires a stable book ID."),
+        url = url,
+        name = name,
+        apiName = apiName,
+        author = author,
+        totalChapters = chapters,
+        timeOfCached = timeOfCached,
+    )
+
+internal fun PersistedBookResponse.toImmutableSearchResponse(): ImmutableSearchResponse =
+    ImmutableSearchResponse(
+        name = name,
+        apiName = apiName,
+        author = author,
+        url = url,
+        id = id,
+        visualTotalChapters = totalChapters,
+        timeOfCached = timeOfCached,
+        lastChaptersRead = 0,
+        chaptersRead = null,
+    )
+
+internal fun BookDownloadPackage.toPersistedWorkPackage(): PersistedBookPackage =
+    when (this) {
+        is BookDownloadPackage.Chapters -> PersistedBookPackage(
+            kind = "chapters",
+            chapterBits = set.toLongArray().toList(),
+        )
+        is BookDownloadPackage.Import -> PersistedBookPackage(
+            kind = "import",
+            uri = uri.toString(),
+        )
+        is BookDownloadPackage.AfterOffset -> PersistedBookPackage(
+            kind = "after_offset",
+            offset = offset,
+        )
+        BookDownloadPackage.Nothing -> PersistedBookPackage(kind = "nothing")
+        is BookDownloadPackage.PDF -> throw IllegalArgumentException(
+            "PDF document imports must run directly because PDDocument cannot be serialized."
+        )
+    }
+
+internal fun PersistedBookPackage.toBookDownloadPackage(): BookDownloadPackage =
+    when (kind) {
+        "chapters" -> BookDownloadPackage.Chapters(
+            BitSet.valueOf(chapterBits?.toLongArray() ?: longArrayOf())
+        )
+        "import" -> BookDownloadPackage.Import(
+            Uri.parse(uri ?: throw IllegalArgumentException("Missing import URI."))
+        )
+        "after_offset" -> BookDownloadPackage.AfterOffset(offset ?: 0)
+        "nothing" -> BookDownloadPackage.Nothing
+        else -> throw IllegalArgumentException("Unsupported persisted download package: $kind")
+    }
+
+internal fun BookDownloadPayload.toPersistedWorkPayload(): PersistedBookDownloadPayload =
+    PersistedBookDownloadPayload(
+        response = response.toPersistedWorkResponse(),
+        bookPackage = bookPackage.toPersistedWorkPackage(),
+    )
+
+internal fun PersistedBookDownloadPayload.toBookDownloadPayload(): BookDownloadPayload =
+    BookDownloadPayload(
+        response = response.toImmutableSearchResponse(),
+        bookPackage = bookPackage.toBookDownloadPackage(),
+    )
+
+internal fun BookDownloadListPayload.toPersistedWorkBatch(): PersistedBookDownloadBatch =
+    PersistedBookDownloadBatch(payloads.map(BookDownloadPayload::toPersistedWorkPayload))
+
+internal fun BookRefreshListPayload.toPersistedWorkBatch(): PersistedBookmarkRefreshBatch =
+    PersistedBookmarkRefreshBatch(
+        page = page,
+        responses = responses.mapNotNull { response ->
+            response.id?.let { response.toPersistedWorkResponse() }
+        },
+    )
+
+private fun persistPendingPayload(context: Context, key: String, payload: Any) {
+    val preferenceKey = DataStore.getFolderName(PENDING_WORK_FOLDER, key)
+    val json = DataStore.mapper.writeValueAsString(payload)
+    val persisted = context.getSharedPrefs().edit().putString(preferenceKey, json).commit()
+    check(persisted) { "Unable to persist the background download request." }
+}
+
+private inline fun <reified T : Any> readPendingPayload(context: Context, key: String): T? =
+    context.getKey(PENDING_WORK_FOLDER, key)
+
+private fun removePendingPayload(context: Context, key: String) {
+    val preferenceKey = DataStore.getFolderName(PENDING_WORK_FOLDER, key)
+    context.getSharedPrefs().edit().remove(preferenceKey).commit()
+}
+
+// This is needed to keep download workers alive while Android restricts background networking.
 class DownloadFileWorkManager(val context: Context, private val workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
 
     companion object {
         const val DATA = "data"
         const val ID = "id"
-
-        // Survives process death, unlike the payload in workData
         const val DOWNLOAD_ID = "download_id"
 
         const val ID_REFRESH_DOWNLOADS = "REFRESH_DOWNLOADS"
         const val ID_REFRESH_READINGPROGRESS = "REFRESH_READINGPROGRESS"
         const val ID_DOWNLOAD = "ID_DOWNLOAD"
-
-
-        private var workNumber: Int = 0
-        private val workData: ConcurrentHashMap<Int, Any> = ConcurrentHashMap()
-
-        // java.lang.IllegalStateException: Data cannot occupy more than 10240 bytes when serialized
-        // This stores the actual data for the WorkManager to use
-        private fun insertWork(data: Any): Int {
-            synchronized(workData) {
-                workNumber += 1
-                workData[workNumber] = data
-                return workNumber
-            }
-        }
-
-        private fun popWork(key: Int): Any? {
-            synchronized(workData) {
-                return workData.remove(key)
-            }
-        }
 
         fun getWorkerManager(context: Context): WorkManager = try {
             WorkManager.getInstance(context.applicationContext)
@@ -72,59 +190,79 @@ class DownloadFileWorkManager(val context: Context, private val workerParams: Wo
             WorkManager.getInstance(context.applicationContext)
         }
 
-        fun startDownload(data: Any, downloadId: Int, context: Context) {
-            getWorkerManager(context).enqueueUniqueWork(
-                ID_DOWNLOAD + downloadId, // Only 1 download / worker
-                ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
-                    .setInputData(
-                        Data.Builder()
-                            .putString(ID, ID_DOWNLOAD)
-                            .putInt(DATA, insertWork(data))
-                            .putInt(DOWNLOAD_ID, downloadId)
-                            .build()
-                    )
-                    .build()
-            )
+        private fun workInputData(id: String, payloadKey: String, downloadId: Int? = null): Data {
+            val builder = Data.Builder()
+                .putString(ID, id)
+                .putString(DATA, payloadKey)
+            downloadId?.let { builder.putInt(DOWNLOAD_ID, it) }
+            return builder.build()
+        }
+
+        private fun persistAndEnqueue(
+            context: Context,
+            payloadKey: String,
+            payload: Any,
+            enqueue: () -> Unit,
+        ) {
+            val appContext = context.applicationContext
+            CoroutineScope(Dispatchers.IO).launchSafe {
+                persistPendingPayload(appContext, payloadKey, payload)
+                try {
+                    enqueue()
+                } catch (error: Throwable) {
+                    removePendingPayload(appContext, payloadKey)
+                    throw error
+                }
+            }
+        }
+
+        fun startDownload(data: BookDownloadPayload, downloadId: Int, context: Context) {
+            val payloadKey = "download_$downloadId"
+            persistAndEnqueue(context, payloadKey, data.toPersistedWorkPayload()) {
+                getWorkerManager(context).enqueueUniqueWork(
+                    ID_DOWNLOAD + downloadId,
+                    ExistingWorkPolicy.KEEP,
+                    OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
+                        .setInputData(workInputData(ID_DOWNLOAD, payloadKey, downloadId))
+                        .build()
+                )
+            }
         }
 
         fun startRefreshDownloads(data: BookDownloadListPayload, context: Context) {
-            getWorkerManager(context).enqueue(
-                OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
-                    .setInputData(
-                        Data.Builder()
-                            .putString(ID, ID_REFRESH_DOWNLOADS)
-                            .putInt(DATA, insertWork(data))
-                            .build()
-                    )
-                    .build()
-            )
+            val payloadKey = "refresh_downloads_${UUID.randomUUID()}"
+            persistAndEnqueue(context, payloadKey, data.toPersistedWorkBatch()) {
+                getWorkerManager(context).enqueue(
+                    OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
+                        .setInputData(workInputData(ID_REFRESH_DOWNLOADS, payloadKey))
+                        .build()
+                )
+            }
         }
 
         fun startRefreshBookmark(data: BookRefreshListPayload, context: Context) {
-            getWorkerManager(context).enqueue(
-                OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
-                    .setInputData(
-                        Data.Builder()
-                            .putString(ID, ID_REFRESH_READINGPROGRESS)
-                            .putInt(DATA, insertWork(data))
-                            .build()
-                    )
-                    .build()
-            )
+            val payloadKey = "refresh_bookmarks_${UUID.randomUUID()}"
+            persistAndEnqueue(context, payloadKey, data.toPersistedWorkBatch()) {
+                getWorkerManager(context).enqueue(
+                    OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
+                        .setInputData(workInputData(ID_REFRESH_READINGPROGRESS, payloadKey))
+                        .build()
+                )
+            }
         }
 
-
-        fun download(
-            load: LoadResponse,
-            context: Context
-        ) {
-            throw NotImplementedError()
-
-            if (load.apiName == IMPORT_SOURCE || load.apiName == IMPORT_SOURCE_PDF) {
-                return
-            }
-            startDownload(load, generateId(load, load.apiName), context)
+        fun download(load: LoadResponse, context: Context) {
+            if (load.apiName == IMPORT_SOURCE || load.apiName == IMPORT_SOURCE_PDF) return
+            val response = ImmutableSearchResponse.from(load)
+            val id = response.id ?: generateId(load, load.apiName)
+            startDownload(
+                BookDownloadPayload(
+                    response = response.copy(id = id),
+                    bookPackage = BookDownloadPackage.AfterOffset(0),
+                ),
+                id,
+                context,
+            )
         }
     }
 
@@ -141,137 +279,88 @@ class DownloadFileWorkManager(val context: Context, private val workerParams: Wo
         }
     }
 
-    /** Without this the worker is stopped after ~10 min and the process is frozen while cached */
+    /** Without this the worker is stopped after ~10 min and the process is frozen while cached. */
     private suspend fun runInForeground() {
         try {
             setForeground(getForegroundInfo())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
-            // ForegroundServiceStartNotAllowedException and friends, the download still runs
+            // ForegroundServiceStartNotAllowedException and friends, the download still runs.
             logError(t)
         }
     }
 
-    /** The in memory payload is lost on process death, so rebuild it from the stored keys */
-    /*private suspend fun retryFromStoredData(): Result {
-        val downloadId = this.workerParams.inputData.getInt(DOWNLOAD_ID, -1)
-        if (downloadId == -1) return Result.failure()
-
-        val stored = getKey<DownloadFragment.DownloadData>(DOWNLOAD_FOLDER, downloadId.toString())
-            ?: return Result.failure()
-
-        val api = Apis.getApiFromNameOrNull(stored.apiName) ?: return Result.failure()
-        val data = api.load(stored.source, allowCache = false)
-        // Without the cap a dead source retries forever, showing a notification on every backoff
-        if (data !is com.lagradost.quicknovel.mvvm.Resource.Success)
-            return if (runAttemptCount < 3) Result.retry() else Result.failure()
-
-       // val id = generateId(data.value, api.name)
-        //doWorkWithCancel(id) { worker ->
-            when (val res = data.value) {
-                is EpubResponse ->
-                    BookDownloader3.startDownload(
-                        context = context,
-                        response = ImmutableSearchResponse.from(res)
-                    )
-                /*BookDownloader2.downloadWorkThread(
-                    res,
-                    api,
-                    context,
-                    worker = worker
-                )*/
-
-                is StreamResponse ->
-                    BookDownloader3.startDownload(
-                        context = context,
-                        response = ImmutableSearchResponse.from(res)
-                    )
-                /*BookDownloader2.downloadWorkThread(
-                    res,
-                    api,
-                    context,
-                    worker = worker
-                )*/
-            }
-       // }
-        return Result.success()
-    }*/
-
     @WorkerThread
     override suspend fun doWork(): Result {
-        val id = this.workerParams.inputData.getString(ID)
-        when (id) {
-            ID_DOWNLOAD -> {
-                when (val data = popWork(this.workerParams.inputData.getInt(DATA, -1))) {
-                    is BookDownloadPayload -> {
-                        runInForeground()
+        val workId = inputData.getString(ID) ?: return Result.failure()
+        val payloadKey = inputData.getString(DATA) ?: return Result.failure()
+
+        return try {
+            when (workId) {
+                ID_DOWNLOAD -> {
+                    val payload = readPendingPayload<PersistedBookDownloadPayload>(context, payloadKey)
+                        ?: return Result.failure()
+                    runInForeground()
+                    val decoded = payload.toBookDownloadPayload()
+                    withContext(Dispatchers.IO) {
                         BookDownloader.startNewDownloadOrReturn(
                             context = context,
-                            response = data.response,
-                            bookPackage = data.bookPackage
+                            response = decoded.response,
+                            bookPackage = decoded.bookPackage,
                         )
                     }
-
-                    else -> {} /*return retryFromStoredData()*/
                 }
-            }
 
-            ID_REFRESH_DOWNLOADS -> {
-                when (val data = popWork(this.workerParams.inputData.getInt(DATA, -1))) {
-                    is BookDownloadListPayload -> {
-                        runInForeground()
-                        withContext(Dispatchers.IO) {
-                            try {
-                                data.payloads.cmap { payload ->
-                                    BookDownloader.startNewDownloadOrReturn(
-                                        context = context,
-                                        response = payload.response,
-                                        bookPackage = payload.bookPackage
-                                    )
-                                }
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (t: Throwable) {
-                                logError(t)
-                            }
+                ID_REFRESH_DOWNLOADS -> {
+                    val batch = readPendingPayload<PersistedBookDownloadBatch>(context, payloadKey)
+                        ?: return Result.failure()
+                    runInForeground()
+                    withContext(Dispatchers.IO) {
+                        batch.payloads.cmap { persisted ->
+                            val decoded = persisted.toBookDownloadPayload()
+                            BookDownloader.startNewDownloadOrReturn(
+                                context = context,
+                                response = decoded.response,
+                                bookPackage = decoded.bookPackage,
+                            )
                         }
                     }
-
-                    else -> {}
                 }
-            }
 
-            ID_REFRESH_READINGPROGRESS -> {
-                when (val data = popWork(this.workerParams.inputData.getInt(DATA, -1))) {
-                    is BookRefreshListPayload -> {
-                        runInForeground()
-                        withContext(Dispatchers.IO) {
-                            try {
-                                data.responses.cmap { response ->
-                                    BookState.updateReadingProgress(
-                                        response = response,
-                                        context = context,
-                                        page = data.page
-                                    )
-                                }
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (t: Throwable) {
-                                logError(t)
-                            }
+                ID_REFRESH_READINGPROGRESS -> {
+                    val batch = readPendingPayload<PersistedBookmarkRefreshBatch>(context, payloadKey)
+                        ?: return Result.failure()
+                    runInForeground()
+                    withContext(Dispatchers.IO) {
+                        batch.responses.cmap { persisted ->
+                            BookState.updateReadingProgress(
+                                response = persisted.toImmutableSearchResponse(),
+                                context = context,
+                                page = batch.page,
+                            )
                         }
                     }
-
-                    else -> {}
                 }
+
+                else -> return Result.failure()
             }
 
-            else -> return Result.failure()
+            // Preserve the existing short handoff delay after a batch has finished.
+            delay(500.milliseconds)
+            removePendingPayload(context, payloadKey)
+            Result.success()
+        } catch (cancelled: CancellationException) {
+            // Keep the durable payload so WorkManager can re-run this request.
+            throw cancelled
+        } catch (error: Throwable) {
+            logError(error)
+            if (runAttemptCount < 3) {
+                Result.retry()
+            } else {
+                removePendingPayload(context, payloadKey)
+                Result.failure()
+            }
         }
-
-        // no clue why, but returning success instantly freezes the UI for up to 50 frames
-        // might be some GC, but this is stupid. I can not figure out the cause given that the
-        // app cpu is low af, but "background" goes wild
-        delay(500.milliseconds)
-        return Result.success()
     }
 }

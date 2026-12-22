@@ -485,11 +485,13 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Verify ordinary downloads are not mislabeled as AI.
 
 ### Priority 3 — general app audit (in progress)
-- [x] First audit batch: cancellation propagation in shared suspend helpers, API rate-limit locking, AI translation failure visibility/retry, and bounded reader prefetch preparation. Regression tests added; compile issue found by CI and corrected in this follow-up; rerun pending.
-- [ ] Audit and repair native WorkManager payload persistence so queued downloads survive process death without silently succeeding with missing in-memory payloads.
+- [x] First audit batch: cancellation propagation in shared suspend helpers, API rate-limit locking, AI translation failure visibility/retry, and bounded reader prefetch preparation. Regression tests added; current CI verification pending.
+- [x] Native WorkManager payload recovery: full request metadata is persisted outside WorkManager's 10 KB input limit and referenced by durable input data; payload is retained through retries and removed only after successful processing. Source-level tests added; process-death device acceptance remains pending.
+- [x] Native downloader cancellation now returns the in-memory status to Idle while preserving incomplete chapter checkpoints, allowing a stopped worker to resume.
 - [ ] Review remaining cancellation handling, WorkManager/native download recovery, crashes, ANRs, memory/CPU, UI responsiveness, and background work.
 - [ ] Review navigation, reader, downloads, persistence, and error states.
 - [ ] Review small-screen UI, themes, long titles, scrolling, and accessibility.
+- [ ] Add/run Android Lint and inspect its findings.
 - [ ] Regression-test existing working features affected by shared changes.
 - [ ] Complete the audit, verify a fresh APK artifact, then hand the app to the user for device acceptance testing.
 
@@ -500,6 +502,16 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Do not modify login, embedded browser, persistent session, catalogue, novel loading, or chapter reading.
 
 ## 11. Change log
+
+### 2026-12-22 — Durable WorkManager payloads and native cancellation recovery (CI pending)
+- Replaced the process-local `ConcurrentHashMap` payload handoff with serialized, durable payload records in app SharedPreferences. WorkManager input now contains only a stable payload key, so the 10 KB WorkManager Data limit is not exceeded and the request can be reconstructed after Android kills the process.
+- Payloads are committed before enqueue, retained while work is running/retrying, and removed only after successful completion or terminal failure. Missing payloads now fail explicitly instead of silently returning success. Refresh-download and bookmark-refresh batches use the same durable path.
+- Implemented the previously unreachable `DownloadFileWorkManager.download()` method; it no longer throws `NotImplementedError`.
+- Native downloader cancellation now resets the active in-memory state to `Idle` while preserving pending chapters and completed file checkpoints, so a rescheduled worker can resume in the same process.
+- Added pure JVM coverage for serialized payload round-tripping and selected-chapter BitSet restoration.
+- Removed unreachable AI context-cache branches and stopped including raw provider exception messages in diagnostic events.
+- This batch still requires JVM/Android build verification and device-level process-death acceptance. It does not complete the general application audit.
+
 
 ### 2026-12-22 — General application audit: cancellation and reader loading (implementation committed; CI pending)
 - User explicitly authorized the general application audit before device installation/testing. This is the first source-audit batch; it is not a declaration that the full audit is complete.

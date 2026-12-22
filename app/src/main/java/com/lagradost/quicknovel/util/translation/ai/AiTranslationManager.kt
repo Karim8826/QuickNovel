@@ -156,7 +156,6 @@ class AiTranslationManager(context: Context) {
                     novelContext.summaries.putAll(candidateContext.summaries)
                     novelContext.chapterHashes[chapterKey] = sourceHash
                     writeContext(contextId, novelContext)
-                    if (cachedBeforeAnalysis != null) writeCache(currentCacheFile(), cachedBeforeAnalysis)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -164,7 +163,7 @@ class AiTranslationManager(context: Context) {
                 QuickNovelDiagnostics.failure(
                     "QuickNovelAI",
                     "context_analysis_failed",
-                    "provider=$provider model=$model chapterIndex=$chapterIndex cachedTranslationAvailable=${cachedBeforeAnalysis != null}",
+                    "provider=$provider model=$model chapterIndex=$chapterIndex",
                     analysisError
                 )
                 // Context analysis is an optimization, never a prerequisite for translating.
@@ -173,7 +172,7 @@ class AiTranslationManager(context: Context) {
                 // and summaries instead of aborting the entire chapter.
                 QuickNovelDiagnostics.event(
                     "context_analysis_skipped",
-                    "provider=$provider model=$model chapterIndex=$chapterIndex reason=${analysisError.message?.take(180)}"
+                    "provider=$provider model=$model chapterIndex=$chapterIndex reason=${analysisError.javaClass.simpleName}"
                 )
             }
         }
@@ -473,7 +472,7 @@ class AiTranslationManager(context: Context) {
             )
             return false
         }
-        if (root == null || !root.isObject) {
+        if (!root.isObject) {
             QuickNovelDiagnostics.event("context_analysis_invalid_shape", "provider=$provider model=$model chapterIndex=$chapterIndex")
             return false
         }
