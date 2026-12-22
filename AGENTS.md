@@ -531,7 +531,7 @@ These are outstanding verification tasks, not proof that every item is currently
 - Moved reader back handling to OnBackPressedDispatcher/OnBackPressedCallback for predictive-back compatibility while preserving volume-key handling.
 - Cached EncryptedSharedPreferences and its MasterKey to avoid rebuilding encryption infrastructure on every settings/key-status read.
 - Marked new English fallback resources non-translatable and moved AI reader labels out of hardcoded layout text. The model settings now explain free-tier-only/no-paid-fallback behavior and Gemini free-tier data-use terms.
-- Passed the actual chapter index to AI translation instead of deriving it from the first text span; added a Chinese-source non-empty-content regression test.
+- Passed the actual chapter index explicitly into the reader translation function instead of deriving it from the first text span; added a Chinese-source non-empty-content regression test. The first compile caught a missing parameter at the call site; the signature and caller are now updated together.
 - Escaped the Gemini privacy notice apostrophe for Android resource parsing. A broad placeholder edit was caught in review and corrected: only the two update-version placeholders are positional; backup/logcat placeholders remain single-argument `%s`.
 - Replaced default-locale-sensitive formatting/case conversions in app and vendored EPUB/UMD parsing code with Locale.US/Locale.ROOT.
 - Added a one-time Lint baseline generation step. The generated baseline must be reviewed and committed; do not regenerate it on every build.

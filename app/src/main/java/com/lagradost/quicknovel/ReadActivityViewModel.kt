@@ -1042,7 +1042,8 @@ class ReadActivityViewModel : ViewModel() {
                     Log.i("QuickNovelChapter", "native_translation_start provider=$providerName index=$index enabledAI=$aiTranslationEnabled agent=$currentAgent")
                     val translated = translate(
                         originalRendered,
-                        spans
+                        spans,
+                        index
                     ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
                         val progressText =
                             "${context?.getString(R.string.translating)} ${
@@ -1141,13 +1142,13 @@ class ReadActivityViewModel : ViewModel() {
     private suspend fun translate(
         text: Spanned,
         spans: ArrayList<TextSpan>,
+        chapterIndex: Int,
         loading: suspend (Triple<Int, Int, Int>) -> Unit
     ): Pair<Spanned, ArrayList<TextSpan>> {
         // Keep AI on its own cache and manager. The legacy translator/cache path below is unchanged.
         if (aiTranslationEnabled) {
             val appContext = context?.applicationContext
                 ?: throw IllegalStateException("QuickNovel context is unavailable for AI translation.")
-            val chapterIndex = index
             val translatedList = try {
                 AiTranslationManager(appContext).translate(
                     // Image-only spans are preserved by getFinalTranslatedText and should not consume AI tokens.
