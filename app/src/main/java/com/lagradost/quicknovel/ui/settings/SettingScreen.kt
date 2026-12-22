@@ -594,6 +594,18 @@ private data class AiSettingsSnapshot(
                     if (loadingSettings) {
                         Text("Loading encrypted AI settings…")
                     } else {
+                    Text(
+                        text = context.getString(R.string.ai_translation_free_tier_notice),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (provider == AiTranslationSettings.PROVIDER_GEMINI) {
+                        Text(
+                            text = context.getString(R.string.ai_translation_gemini_privacy_notice),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Text("Select exactly one AI model for chapter translation. Built-in translation is configured separately in the reader.")
                     Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth()) {

@@ -1,5 +1,7 @@
 package com.lagradost.quicknovel.util
 
+import java.util.Locale
+
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
@@ -259,7 +261,7 @@ object UIHelper {
             currentBytes /= 1000
             ci.next()
         }
-        return String.format("%.1f%c", currentBytes / 1000.0, ci.current()).replace(',', '.')
+        return String.format(Locale.US, "%.1f%c", currentBytes / 1000.0, ci.current()).replace(',', '.')
     }
 
     fun Dialog?.dismissSafe(activity: Activity?) {

@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import java.lang.System.currentTimeMillis
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 
 object BackupUtils {
     // Kinda hack, but I couldn't think of a better way
@@ -69,7 +70,7 @@ object BackupUtils {
                     activity?.requestRW()
                     throw ErrorLoadingException()
                 }
-                val date = SimpleDateFormat("yyyy_MM_dd_HH_mm").format(Date(currentTimeMillis()))
+                val date = SimpleDateFormat("yyyy_MM_dd_HH_mm", Locale.US).format(Date(currentTimeMillis()))
                 val displayName = "QN_Backup_${date}"
 
                 val allData = context.getSharedPrefs().all

@@ -8,6 +8,11 @@ import org.junit.Test
 
 class AiTranslationIntegrityTest {
     @Test
+    fun chineseSourceParagraphsAreNotTreatedAsEmptyContent() {
+        assertTrue(AiTranslationIntegrity.hasTranslatableContent(listOf("这是第一章的内容。")))
+    }
+
+    @Test
     fun emptyAndImageOnlyChapterDoesNotRequireTranslation() {
         assertFalse(AiTranslationIntegrity.hasTranslatableContent(emptyList()))
         assertFalse(AiTranslationIntegrity.hasTranslatableContent(listOf("", "   ", "\n")))
