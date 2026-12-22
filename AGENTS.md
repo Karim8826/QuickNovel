@@ -756,3 +756,8 @@ These are outstanding verification tasks, not proof that every item is currently
 ### 2026-12-22 — Prevent stale EPUB fallback when every checkpoint is invalid
 - Tightened AI download restoration: an existing EPUB is used as the legacy EPUB-only fallback only when no AI chapter checkpoint files exist. If checkpoint files exist but all fail the new translation-integrity validator, QuickNovel no longer marks the stale EPUB as a valid downloaded novel.
 - The checkpoint validator and regression fixtures now use actual newline delimiters; verified the source contains one backslash escape in Kotlin rather than a literal backslash-plus-n sequence.
+
+
+### 2026-12-22 — Restrict stale-EPUB fallback to well-formed checkpoint names
+- Centralized AI checkpoint filename validation and used it when deciding whether invalid checkpoint files should suppress the legacy EPUB-only fallback. Malformed files such as `ai_translated_bad.txt` no longer count as valid chapter checkpoint files.
+- Added a focused filename-validation regression test.

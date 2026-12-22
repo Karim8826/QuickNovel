@@ -39,6 +39,14 @@ class AiEpubCheckpointValidatorTest {
     }
 
     @Test
+    fun recognizesOnlyWellFormedCheckpointFilenames() {
+        assertTrue(AiEpubCheckpointValidator.isCheckpointFileName("ai_translated_0.txt"))
+        assertTrue(AiEpubCheckpointValidator.isCheckpointFileName("ai_translated_99.txt"))
+        assertFalse(AiEpubCheckpointValidator.isCheckpointFileName("ai_translated_bad.txt"))
+        assertFalse(AiEpubCheckpointValidator.isCheckpointFileName("poster.jpg"))
+    }
+
+    @Test
     fun restoresNonContiguousOriginalChapterIndexes() {
         val indexes = AiEpubCheckpointValidator.chapterIndexes(
             listOf(

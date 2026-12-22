@@ -219,7 +219,7 @@ object BookState {
             // Restore original zero-based AliceSW indexes; partial exports must not
             // be shifted to the beginning of the novel after an app restart.
             val checkpointFiles = directoryFiles.orEmpty().filter { file ->
-                file.isFile && file.name.startsWith("ai_translated_") && file.name.endsWith(".txt")
+                file.isFile && AiEpubCheckpointValidator.isCheckpointFileName(file.name)
             }
             val validCheckpointNames = checkpointFiles.asSequence()
                 .filter { file ->
