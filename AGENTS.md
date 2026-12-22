@@ -751,3 +751,8 @@ These are outstanding verification tasks, not proof that every item is currently
 - Pre-push review found that an initial string replacement had left doubled backslashes in the checkpoint validator and test fixtures. Verified the actual source characters, then corrected them so the validator searches for a newline and fixtures contain real chapter separators. This was caught before the branch was pushed or a workflow was started.
 - Kept the Chinese short-fragment check from misclassifying an unrelated Japanese sentence containing Kana when the declared source language is Chinese.
 - These were caught and corrected before the commit was pushed or a workflow was started; no CI run was affected.
+
+
+### 2026-12-22 — Prevent stale EPUB fallback when every checkpoint is invalid
+- Tightened AI download restoration: an existing EPUB is used as the legacy EPUB-only fallback only when no AI chapter checkpoint files exist. If checkpoint files exist but all fail the new translation-integrity validator, QuickNovel no longer marks the stale EPUB as a valid downloaded novel.
+- The checkpoint validator and regression fixtures now use actual newline delimiters; verified the source contains one backslash escape in Kotlin rather than a literal backslash-plus-n sequence.

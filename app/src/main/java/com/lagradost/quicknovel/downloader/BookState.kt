@@ -218,16 +218,21 @@ object BookState {
         if (files.apiName == AI_IMPORT_SOURCE) {
             // Restore original zero-based AliceSW indexes; partial exports must not
             // be shifted to the beginning of the novel after an app restart.
-            val validCheckpointNames = directoryFiles.orEmpty().asSequence()
+            val checkpointFiles = directoryFiles.orEmpty().filter { file ->
+                file.isFile && file.name.startsWith("ai_translated_") && file.name.endsWith(".txt")
+            }
+            val validCheckpointNames = checkpointFiles.asSequence()
                 .filter { file ->
-                    file.isFile && runCatching {
+                    runCatching {
                         AiEpubCheckpointValidator.isValid(file.readText(Charsets.UTF_8))
                     }.getOrDefault(false)
                 }
                 .map { it.name }
                 .asIterable()
             out.or(AiEpubCheckpointValidator.chapterIndexes(validCheckpointNames))
-            if (out.isEmpty && epubFile.exists()) out.set(0)
+            // A legacy EPUB-only import may have no text checkpoints. If checkpoint files
+            // exist but all fail validation, do not expose the stale EPUB as a valid download.
+            if (out.isEmpty && epubFile.exists() && checkpointFiles.isEmpty()) out.set(0)
             return@withContext out
         }
         if (epubFile.exists()) {
