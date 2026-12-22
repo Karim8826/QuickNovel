@@ -497,6 +497,13 @@ These are outstanding verification tasks, not proof that every item is currently
 
 ## 11. Change log
 
+### 2026-12-22 — Isolated WTR-Lab search query repair (verification pending)
+- Compared the current search implementation with the upstream QuickNovel WTR-Lab provider and the site's current Novel Finder documentation.
+- Found a concrete request regression: the app generated `/en/novel-finder?q=...`, while the upstream provider uses the site's `text` search parameter. The diagnostic export showed the app parsing ten cards per page across ten pages, which is consistent with the page returning results while the intended text filter is not being applied.
+- Corrected only the WTR-Lab search URL builder to send `text=` and updated the URL regression test. Search card parsing, pagination, request client, authentication, cookies, embedded browser, catalogue, novel loading, and chapter reading were not changed.
+- Focused JVM test and Android workflow verification are pending. A real-device search with a known title/author is still required to confirm returned results match the query.
+- No WTR-Lab protected functionality outside search was modified.
+
 ### 2026-12-22 — Partial-stop notification consistency
 - Continued the same stop-path audit after fixing the Activity's terminal state. The worker's terminal notification still said “AI EPUB ready” for a user-stopped partial export, contradicting the screen.
 - Updated the terminal notification title and message to explicitly say “Partial AI EPUB saved” and report the number of completed chapters for a stopped job; full completion keeps the existing ready message.
