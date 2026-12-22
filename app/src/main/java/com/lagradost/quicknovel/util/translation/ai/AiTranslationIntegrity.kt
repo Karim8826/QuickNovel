@@ -152,6 +152,7 @@ internal object AiTranslationIntegrity {
         val containsKana = text.any { isKana(it.code) }
 
         if (sourceChinese && !targetChinese && !targetJapanese &&
+            !(sourceChineseOnly && containsKana) &&
             (commonChineseFragments.any(text::contains) || containsStandaloneChineseParticle(text))
         ) return true
 

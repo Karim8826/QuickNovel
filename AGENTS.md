@@ -745,3 +745,9 @@ These are outstanding verification tasks, not proof that every item is currently
 - The reviewed Lint output for commit `45ece72a67a043f5f48507f05613380e31c093a4` contained 114 `MissingTranslation` errors (existing Russian/Spanish/Turkish translation debt) and 565 warnings. The committed baseline contains only those 114 known missing-translation entries; all warnings remain visible in the uploaded Lint report. The baseline intentionally excludes the resolved `NewApi`, `MissingPermission`, `GestureBackNavigation`, and `DefaultLocale` findings.
 - Removed the per-build `updateLintBaseline` and baseline-upload steps. CI now runs Lint against the committed, reviewed `app/lint-baseline.xml`; new findings cannot be silently absorbed by regenerating the baseline.
 - The three BouncyCastle `TrustAllX509TrustManager` findings remain visible as dependency warnings; no permissive trust manager is implemented in QuickNovel's own network code. WTR-Lab source remains unchanged.
+
+
+### 2026-12-22 — Pre-push syntax and locale-overlap review
+- Before updating the branch, reviewed the newly authored checkpoint validator and regression tests character-by-character. Corrected escaped newline literals so the validator searches for an actual newline and test fixtures contain actual chapter separators, not a literal backslash-plus-n sequence.
+- Kept the Chinese short-fragment check from misclassifying an unrelated Japanese sentence containing Kana when the declared source language is Chinese.
+- These were caught and corrected before the commit was pushed or a workflow was started; no CI run was affected.
