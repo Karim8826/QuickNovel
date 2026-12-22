@@ -752,10 +752,14 @@ class ReadActivityViewModel : ViewModel() {
         notify: Boolean = true,
         postLoading: Boolean = false,
     ) {
-        val range =
-            if (!notify) (index - initPaddingBottom..index + initPaddingTop)
-            else (index - chapterPaddingBottom..index + chapterPaddingTop)
+        val range = if (!notify) {
+            ReaderPrefetchPolicy.initialRange(index)
+        } else {
+            ReaderPrefetchPolicy.range(index, chapterPaddingBottom, chapterPaddingTop)
+        }
 
+        // Never enqueue negative chapter indexes; the first chapter still prefetches
+        // itself and the next two chapters, as required for the initial reading window.
         val newIndices = range.filter { requested.add(it) }
         coroutineScope {
             newIndices.map { idx ->
@@ -775,7 +779,7 @@ class ReadActivityViewModel : ViewModel() {
     }
 
     private fun updateIndex(index: Int) {
-        val range = (index - chapterPaddingBottom..index + chapterPaddingTop)
+        val range = ReaderPrefetchPolicy.range(index, chapterPaddingBottom, chapterPaddingTop)
         val needToLoad = range.any { !requested.contains(it) }
         if (needToLoad)
             ioSafe {

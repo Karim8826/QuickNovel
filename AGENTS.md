@@ -727,3 +727,12 @@ These are outstanding verification tasks, not proof that every item is currently
 - Full diff review found that the earlier resource-placeholder edit changed `restore_failed_format` to `%2$s` in the default resources even though `SettingScreen` supplies exactly one argument (`error.toString()`). This would throw a formatting exception while reporting a restore failure, masking the original backup error.
 - Corrected the placeholder to `%1$s`. Verified the Turkish resource uses the same one-argument format and corrected it too.
 - This is a confirmed user-visible error-path defect. Re-run JVM tests, Android Lint, and debug APK build after the fix; no installable artifact is valid until the replacement workflow passes.
+
+
+### 2026-12-22 — Fix initial reader prefetch window and remaining locale/back lint findings
+- Source audit found the initial reader window used `initPaddingTop = 1`. At the first chapter, the requested range therefore included only chapters 1–2, not the required first three chapters. The normal scrolling window already used two chapters ahead.
+- Replaced the initial range with a shared `ReaderPrefetchPolicy`: initial loading includes the current chapter plus the next two, normal scrolling retains its configured before/after window, and all ranges clamp their lower bound to chapter zero. Added focused tests for the first-three-chapter window and the chapter-2-to-chapter-4 prefetch requirement.
+- Removed the redundant `KEYCODE_BACK` branch from `ReadActivity2.onKeyDown`; back navigation is already handled by `OnBackPressedDispatcher`. This avoids the remaining predictive-back lint error without changing volume-key handling.
+- Replaced the three remaining default-locale-sensitive ETA format calls in `BookDownloader2` with `Locale.US`.
+- The current CI-generated Lint baseline must be regenerated against this corrected source, reviewed, and committed. The workflow must then stop generating a new baseline on every run.
+- WTR-Lab provider-specific code remains untouched.

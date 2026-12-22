@@ -1026,11 +1026,11 @@ object NotificationHelper {
         val hours: Int = eta / 3600
         val minutes: Int = (eta % 3600) / 60
         val seconds: Int = eta % 60
-        var timeformat = String.format("%02d h %02d min %02d s", hours, minutes, seconds)
+        var timeformat = String.format(Locale.US, "%02d h %02d min %02d s", hours, minutes, seconds)
         if (minutes <= 0 && hours <= 0) {
-            timeformat = String.format("%02d s", seconds)
+            timeformat = String.format(Locale.US, "%02d s", seconds)
         } else if (hours <= 0) {
-            timeformat = String.format("%02d min %02d s", minutes, seconds)
+            timeformat = String.format(Locale.US, "%02d min %02d s", minutes, seconds)
         }
         return timeformat
     }
