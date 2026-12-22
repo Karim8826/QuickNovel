@@ -346,4 +346,11 @@
     <string name="apk_installer_package_installer">PackageInstaller</string>
     <string name="spoilers">Spoilers</string>
     <string name="max_concurrent_downloads">Max parallel downloads</string>
+    <string name="chapter_expand_failed">Unable to load more chapters. Tap to retry.</string>
+    <string name="chapter_expand_empty">No chapters are available to expand from.</string>
+    <string name="ai_export_partial_saved_description">Your partial translated EPUB has been saved in the QuickNovel library. Start the export again to continue; completed chapter checkpoints will be reused.</string>
+    <string name="ai_export_stopped_empty_description">The export stopped before any chapters were completed. No partial EPUB was created. You can start the export again when ready.</string>
+    <string name="ai_export_stopped_empty_status">Stopped before any translated chapters were completed.</string>
+    <string name="ai_export_partial_saved_status">Stopped. Partial AI EPUB saved.</string>
+    <string name="ai_export_stopped_no_chapters_notification">%1$s: no translated chapters were completed, so no partial EPUB was created.</string>
 </resources>

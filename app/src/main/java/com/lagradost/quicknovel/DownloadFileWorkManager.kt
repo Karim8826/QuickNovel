@@ -5,18 +5,18 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import androidx.annotation.WorkerThread
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.lagradost.quicknovel.BookDownloader2Helper.IMPORT_SOURCE
 import com.lagradost.quicknovel.BookDownloader2Helper.IMPORT_SOURCE_PDF
 import com.lagradost.quicknovel.BookDownloader2Helper.generateId
-import com.lagradost.quicknovel.DataStore.getKey
-import com.lagradost.quicknovel.DataStore.getSharedPrefs
 import com.lagradost.quicknovel.downloader.BookDownloadListPayload
 import com.lagradost.quicknovel.downloader.BookDownloadPackage
 import com.lagradost.quicknovel.downloader.BookDownloadPayload
@@ -36,7 +36,7 @@ import java.util.BitSet
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 
-private const val PENDING_WORK_FOLDER = "pending_download_work"
+private const val PENDING_WORK_PREFERENCES = "quicknovel_pending_work"
 
 /**
  * WorkManager Data is deliberately small. The full request is stored durably in app preferences
@@ -153,19 +153,22 @@ internal fun BookRefreshListPayload.toPersistedWorkBatch(): PersistedBookmarkRef
         },
     )
 
+private fun pendingWorkPreferences(context: Context) =
+    context.getSharedPreferences(PENDING_WORK_PREFERENCES, Context.MODE_PRIVATE)
+
 private fun persistPendingPayload(context: Context, key: String, payload: Any) {
-    val preferenceKey = DataStore.getFolderName(PENDING_WORK_FOLDER, key)
     val json = DataStore.mapper.writeValueAsString(payload)
-    val persisted = context.getSharedPrefs().edit().putString(preferenceKey, json).commit()
+    val persisted = pendingWorkPreferences(context).edit().putString(key, json).commit()
     check(persisted) { "Unable to persist the background download request." }
 }
 
-private inline fun <reified T : Any> readPendingPayload(context: Context, key: String): T? =
-    context.getKey(PENDING_WORK_FOLDER, key)
+private inline fun <reified T : Any> readPendingPayload(context: Context, key: String): T? {
+    val json = pendingWorkPreferences(context).getString(key, null) ?: return null
+    return DataStore.mapper.readValue(json, T::class.java)
+}
 
 private fun removePendingPayload(context: Context, key: String) {
-    val preferenceKey = DataStore.getFolderName(PENDING_WORK_FOLDER, key)
-    context.getSharedPrefs().edit().remove(preferenceKey).commit()
+    pendingWorkPreferences(context).edit().remove(key).commit()
 }
 
 // This is needed to keep download workers alive while Android restricts background networking.
@@ -189,6 +192,10 @@ class DownloadFileWorkManager(val context: Context, private val workerParams: Wo
             WorkManager.initialize(context.applicationContext, config)
             WorkManager.getInstance(context.applicationContext)
         }
+
+        private fun networkConstraints() = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
 
         private fun workInputData(id: String, payloadKey: String, downloadId: Int? = null): Data {
             val builder = Data.Builder()
@@ -219,12 +226,17 @@ class DownloadFileWorkManager(val context: Context, private val workerParams: Wo
         fun startDownload(data: BookDownloadPayload, downloadId: Int, context: Context) {
             val payloadKey = "download_$downloadId"
             persistAndEnqueue(context, payloadKey, data.toPersistedWorkPayload()) {
+                val requestBuilder = OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
+                    .setInputData(workInputData(ID_DOWNLOAD, payloadKey, downloadId))
+                if (data.bookPackage !is BookDownloadPackage.Import &&
+                    data.bookPackage != BookDownloadPackage.Nothing
+                ) {
+                    requestBuilder.setConstraints(networkConstraints())
+                }
                 getWorkerManager(context).enqueueUniqueWork(
                     ID_DOWNLOAD + downloadId,
                     ExistingWorkPolicy.KEEP,
-                    OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
-                        .setInputData(workInputData(ID_DOWNLOAD, payloadKey, downloadId))
-                        .build()
+                    requestBuilder.build()
                 )
             }
         }
@@ -232,22 +244,22 @@ class DownloadFileWorkManager(val context: Context, private val workerParams: Wo
         fun startRefreshDownloads(data: BookDownloadListPayload, context: Context) {
             val payloadKey = "refresh_downloads_${UUID.randomUUID()}"
             persistAndEnqueue(context, payloadKey, data.toPersistedWorkBatch()) {
-                getWorkerManager(context).enqueue(
-                    OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
-                        .setInputData(workInputData(ID_REFRESH_DOWNLOADS, payloadKey))
-                        .build()
-                )
+                val request = OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
+                    .setConstraints(networkConstraints())
+                    .setInputData(workInputData(ID_REFRESH_DOWNLOADS, payloadKey))
+                    .build()
+                getWorkerManager(context).enqueue(request)
             }
         }
 
         fun startRefreshBookmark(data: BookRefreshListPayload, context: Context) {
             val payloadKey = "refresh_bookmarks_${UUID.randomUUID()}"
             persistAndEnqueue(context, payloadKey, data.toPersistedWorkBatch()) {
-                getWorkerManager(context).enqueue(
-                    OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
-                        .setInputData(workInputData(ID_REFRESH_READINGPROGRESS, payloadKey))
-                        .build()
-                )
+                val request = OneTimeWorkRequest.Builder(DownloadFileWorkManager::class.java)
+                    .setConstraints(networkConstraints())
+                    .setInputData(workInputData(ID_REFRESH_READINGPROGRESS, payloadKey))
+                    .build()
+                getWorkerManager(context).enqueue(request)
             }
         }
 

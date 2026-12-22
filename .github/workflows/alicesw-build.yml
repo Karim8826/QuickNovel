@@ -40,6 +40,15 @@ jobs:
           ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
       - name: Run JVM unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
+      - name: Run Android Lint
+        run: ./gradlew --no-daemon lintDebug
+      - name: Upload Android Lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quicknovel-android-lint-report
+          path: app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
       - name: Build debug APK
         shell: bash
         run: |

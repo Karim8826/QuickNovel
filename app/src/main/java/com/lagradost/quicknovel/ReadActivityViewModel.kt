@@ -963,7 +963,7 @@ class ReadActivityViewModel : ViewModel() {
                     val expansionIndex = book.size()
                     if (hasExpanded.contains(expansionIndex)) break
                     if (expansionIndex <= 0) {
-                        expansionError = IllegalStateException("No chapters are available to expand from.")
+                        expansionError = IllegalStateException(context?.getString(R.string.chapter_expand_empty) ?: "No chapters are available to expand from.")
                         break
                     }
                     hasExpanded += expansionIndex
@@ -988,7 +988,7 @@ class ReadActivityViewModel : ViewModel() {
             if (index >= book.size()) {
                 chapterMutex.withLock {
                     chapterData[index] = expansionError?.let {
-                        Resource.Failure(it, "Unable to load more chapters. Tap to retry.")
+                        Resource.Failure(it, context?.getString(R.string.chapter_expand_failed) ?: "Unable to load more chapters. Tap to retry.")
                     } ?: if (index == book.size()) {
                         Resource.Failure(
                             null,

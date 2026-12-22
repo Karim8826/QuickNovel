@@ -23,6 +23,7 @@ import com.lagradost.quicknovel.ui.download.DownloadFragment
 import com.lagradost.quicknovel.util.Apis
 import com.lagradost.quicknovel.util.Event
 import com.lagradost.quicknovel.util.ResultCached
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
@@ -244,6 +245,7 @@ object BookState {
         setupMutex.withLock {
             val keys = getKeys(DOWNLOAD_FOLDER) ?: return@launchSafe
             keys.forEach { key ->
+                try { key ->
                 val res =
                     getKey<DownloadFragment.DownloadData>(key) ?: return@forEach
                 val localId = BookDownloader2Helper.generateId(res.apiName, res.author, res.name)
@@ -289,6 +291,14 @@ object BookState {
                         ),
                     )
                 )
+            
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // One damaged metadata entry must not prevent the rest of the library
+                    // from being restored on startup.
+                    logError(error)
+                }
             }
             onDataRefreshed.invoke(Unit)
         }

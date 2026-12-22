@@ -574,7 +574,6 @@ class MainActivity : AppCompatActivity() {
         applicationContextRef = applicationContext
         mainActivity = this
 
-        BookState.setup(this)
 
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
 
@@ -583,6 +582,8 @@ class MainActivity : AppCompatActivity() {
         CommonActivity.init(this)
 
         super.onCreate(savedInstanceState)
+        // Restore persisted download state after the Activity base lifecycle is initialized.
+        BookState.setup(this)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding!!.root)
 

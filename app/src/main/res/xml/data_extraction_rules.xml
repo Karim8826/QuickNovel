@@ -2,6 +2,7 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="quicknovel_ai_secrets.xml" />
+        <exclude domain="sharedpref" path="quicknovel_pending_work.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="quicknovel_ai_secrets.xml" />

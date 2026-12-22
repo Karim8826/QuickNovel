@@ -224,7 +224,7 @@ class DownloadViewModel2(
     }
 
     private fun readEpub(response: ImmutableSearchResponse) = viewModelScope.launch {
-        val id = response.id!!
+        val id = response.id ?: return@launch
         try {
             BookReader.readEpub(response, generating = {
                 updateState {
@@ -296,7 +296,7 @@ class DownloadViewModel2(
             }
 
             SearchResponseOperation.Delete -> {
-                val id = action.response.id!!
+                val id = action.response.id ?: return
                 if (action.response.downloadState != null) {
                     viewModelScope.launch {
                         BookDownloader.delete(id)
@@ -361,7 +361,7 @@ class DownloadViewModel2(
     fun refreshPage(page: Int) {
         val pageData = state.value.pages.getOrNull(page) ?: return
         BookDownloader.refreshBookmarks(
-            data = BookRefreshListPayload(responses = pageData.sorted.map { pageData.data[it]!! }
+            data = BookRefreshListPayload(responses = pageData.sorted.mapNotNull { pageData.data[it] }
                 .toPersistentList(), page = page)
         )
     }
@@ -564,7 +564,7 @@ class DownloadViewModel2(
             for (x in readList) {
                 add(
                     ImmutableSearchList.new(
-                        mapping[x.prefValue]!!.toMap().toPersistentHashMap(),
+                        mapping[x.prefValue].orEmpty().toMap().toPersistentHashMap(),
                         stateValue.query,
                         stateValue.bookmarkSortingMethod
                     )

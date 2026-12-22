@@ -20,6 +20,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 
@@ -49,6 +50,10 @@ class AiTranslationManager(context: Context) {
             "ai_translation_start",
             "provider=$provider model=$model chapterIndex=$chapterIndex paragraphs=${paragraphs.size} characters=${paragraphs.sumOf { it.length }} source=$from target=$to"
         )
+        val lockKey = "$novelId|$from|$to"
+        val translationMutex = translationMutexes[lockKey] ?: Mutex().let { created ->
+            translationMutexes.putIfAbsent(lockKey, created) ?: created
+        }
         translationMutex.lock()
         try {
             val result = translateLocked(paragraphs, from, to, novelId, chapterIndex, progress)
@@ -903,7 +908,9 @@ class AiTranslationManager(context: Context) {
     companion object {
         // Serialize chapter context/checkpoint ownership while allowing bounded parallel
         // batches within a chapter. This prevents concurrent chapter loads from racing context.
-        private val translationMutex = Mutex()
+        // Serialize chapter context/checkpoint ownership per novel and language pair,
+        // while allowing independent novels to translate concurrently.
+        private val translationMutexes = ConcurrentHashMap<String, Mutex>()
         private const val MAX_PARALLEL_BATCH_REQUESTS = 6
         private const val CACHE_PIPELINE_VERSION = "translation-pipeline-v2"
         private const val MAX_BATCH_CHARS = 3000

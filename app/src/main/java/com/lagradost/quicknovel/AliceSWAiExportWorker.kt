@@ -216,7 +216,7 @@ class AliceSWAiExportWorker(
                 )
                 postTerminalNotification(
                     title = "AI EPUB export stopped",
-                    message = "${book.title}: no translated chapters were completed, so no partial EPUB was created."
+                    message = applicationContext.getString(R.string.ai_export_stopped_no_chapters_notification, book.title)
                 )
                 QuickNovelDiagnostics.event(
                     "alice_sw_ai_epub_stopped_empty",

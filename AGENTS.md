@@ -488,29 +488,48 @@ These are outstanding verification tasks, not proof that every item is currently
 - [x] First audit batch: cancellation propagation in shared suspend helpers, API rate-limit locking, AI translation failure visibility/retry, and bounded reader prefetch preparation. JVM tests/build and AliceSW live smoke passed in run `51095071620`.
 - [x] Native WorkManager payload recovery: request metadata is persisted outside WorkManager's 10 KB input limit and referenced by durable input data; payload is retained through retries and removed only after successful processing. JVM serialization/BitSet tests passed in run `51095071620`; process-death device acceptance remains pending.
 - [x] Native downloader cancellation returns in-memory status to Idle while preserving incomplete chapter checkpoints.
-- [x] Reader chapter expansion can now retry after transient errors; cancellation clears loading state under NonCancellable cleanup.
-- [x] AI EPUB Stop with zero completed chapters now reports honestly and avoids trying to build an empty EPUB; existing saved checkpoints are detected before deciding whether a partial EPUB exists.
+- [x] Reader chapter expansion can retry after transient errors; cancellation clears loading state under NonCancellable cleanup.
+- [x] AI EPUB Stop with zero completed chapters reports honestly and avoids building an empty EPUB; existing saved checkpoints are detected before deciding whether a partial EPUB exists.
+- [x] Pending WorkManager payloads are isolated in a dedicated preferences file excluded from backup; network-dependent jobs wait for connectivity, while local imports do not.
+- [x] Download library restore now continues past one damaged metadata record; download actions guard missing IDs.
+- [x] AI translation locking is per novel/language pair, allowing independent novels to translate concurrently without racing context for the same novel.
 - [ ] Review remaining cancellation handling, WorkManager/native download recovery, crashes, ANRs, memory/CPU, UI responsiveness, and background work.
 - [ ] Review navigation, reader, downloads, persistence, and error states.
 - [ ] Review small-screen UI, themes, long titles, scrolling, and accessibility.
-- [ ] Add/run Android Lint and inspect its findings.
+- [ ] Run Android Lint and inspect/fix all findings.
 - [ ] Regression-test existing working features affected by shared changes.
 - [ ] Complete the audit, verify a fresh APK artifact, then hand the app to the user for device acceptance testing.
+
+### Android background-work compatibility note (research 2026-12-22)
+- Android 15 applies a shared six-hour-per-24-hour limit to `dataSync` foreground services for apps targeting API 35+; Android 16 also applies JobScheduler quotas to jobs running alongside a foreground service, including long-running WorkManager workers. WorkManager may reschedule long-running work when limits are reached.
+- The current download/export workers are designed to be interruptible: native downloads persist payloads and chapter files, AI EPUB exports persist per-chapter checkpoints, and cancellation is propagated without deleting recovery state. This is not a promise of unlimited background execution.
+- Test long-running jobs on Android 15/16, including shortened timeout/quota scenarios. If real-device UX is degraded, evaluate JobScheduler user-initiated data transfer jobs for user-triggered downloads; keep AI translation/EPUB processing checkpointed.
+- References: https://developer.android.com/develop/background-work/background-tasks/data-transfer-options and https://developer.android.com/develop/background-work/services/fgs/timeout and https://developer.android.com/about/versions/16/behavior-changes-all.
 
 ### WTR-Lab search — isolated repair committed; runtime acceptance pending
 - [x] Isolated search request/parser repair committed in `dce0c1ac6fe8d581092c3d1f3d5c29ce0afd1cf8`; uses the upstream `text=` query parameter and URL-encodes reserved characters.
 - [x] Focused WTR-Lab search unit tests are included in the passing JVM test suite on baseline run `51084643075`.
 - [ ] Verify actual WTR-Lab search on a device/account.
-- [ ] Do not modify login, embedded browser, persistent session, catalogue, novel loading, or chapter reading.
+- [ ] Do not modify login, embedded browser, persistent session, catalogue, novel loading, or chapter reading. Provider-specific WTR-Lab code remains frozen; shared reader safety changes are generic.
 
 ## 11. Change log
 
-### 2026-12-22 — Reader expansion and empty AI EPUB stop recovery (CI pending)
+### 2026-12-22 — Download scheduling, state recovery, and Android Lint (CI pending)
+- Pending WorkManager payloads now use a dedicated SharedPreferences file excluded from cloud/device backup, avoiding stale restored requests when WorkManager's database is not restored.
+- Native download and bookmark-refresh jobs now wait for a connected network; local file imports do not unnecessarily require connectivity.
+- MainActivity initializes BookState after its base onCreate call; BookState restores each download record independently so one damaged record cannot abort the rest of library restoration.
+- Download screen actions no longer force-unwrap nullable book IDs or map entries.
+- AI translation mutex is now per novel/language pair, preserving same-novel context ordering while allowing independent novels to translate concurrently.
+- Added an Android Lint CI step and report artifact. Build/lint verification pending.
+- Android 15/16 long-running WorkManager quota behavior is documented above; runtime testing is still required.
+
+
+### 2026-12-22 — Reader expansion and empty AI EPUB stop recovery (CI verified)
 - Chapter expansion now removes its in-flight marker when a transient error or cancellation occurs. Failed expansion becomes a retryable reader error instead of being permanently cached as end-of-book; a failed expansion is not retried in a tight loop.
 - Chapter loading cleanup now uses `NonCancellable` so cancellation cannot leave a permanent loading marker.
 - AI EPUB export now checks for any valid saved chapter checkpoint before finalizing a user-stopped job. If none exist, it returns a successful stopped state with `partial_epub_saved=false`, rather than failing repeatedly on an empty EPUB.
 - Activity text/state distinguishes a saved partial EPUB from a stop before any chapter completed; re-running the export reuses saved chapter checkpoints.
-- Build and runtime verification pending. WTR-Lab remains untouched.
+- CI run [51096512504](https://github.com/Karim8826/QuickNovel/actions/runs/51096512504) passed JVM unit tests, debug APK build, artifact upload, and AliceSW live API smoke. Artifact ID `17561924254`, size `63,942,757` bytes, SHA-256 `99b91d126e0c8e002f137e22953c1b9ca75865aa943e3d572f635c0e90bbef95`. Device-level acceptance remains pending. WTR-Lab provider-specific code remains untouched.
 
 
 ### 2026-12-22 — Durable WorkManager payloads and native cancellation recovery (CI verified)
