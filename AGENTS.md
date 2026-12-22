@@ -721,3 +721,9 @@ These are outstanding verification tasks, not proof that every item is currently
 - Fixed the cache-retranslation call to pass `entry.key`, the chapter index that identifies that cached chapter. Confirmed the source has exactly two calls to the private reader `translate(...)` function and both supply the chapter index.
 - This was a build-blocking oversight from the previous patch. Do not mark the audit or release build complete until the replacement workflow passes unit tests, Android lint, debug APK assembly, and artifact upload.
 - WTR-Lab remains untouched.
+
+
+### 2026-12-22 — Fix backup-restore error formatting placeholder
+- Full diff review found that the earlier resource-placeholder edit changed `restore_failed_format` to `%2$s` in the default resources even though `SettingScreen` supplies exactly one argument (`error.toString()`). This would throw a formatting exception while reporting a restore failure, masking the original backup error.
+- Corrected the placeholder to `%1$s`. Verified the Turkish resource uses the same one-argument format and corrected it too.
+- This is a confirmed user-visible error-path defect. Re-run JVM tests, Android Lint, and debug APK build after the fix; no installable artifact is valid until the replacement workflow passes.

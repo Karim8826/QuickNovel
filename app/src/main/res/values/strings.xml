@@ -188,7 +188,7 @@
     <string name="backup_location">Backup location</string>
     <string name="backup_settings">Backup data</string>
     <string name="restore_success">Loaded backup file</string>
-    <string name="restore_failed_format" formatted="true">Failed to restore data from file %2$s</string>
+    <string name="restore_failed_format" formatted="true">Failed to restore data from file %1$s</string>
     <string name="backup_success">Successfully stored data at %s</string>
     <string name="logcat_success">Successfully stored logcat at %s</string>
     <string name="backup_failed">Storage permissions missing, please try again</string>
