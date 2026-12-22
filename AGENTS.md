@@ -485,26 +485,19 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Verify ordinary downloads are not mislabeled as AI.
 
 ### Priority 3 — general app audit (in progress)
-- [x] First audit batch: cancellation propagation in shared suspend helpers, API rate-limit locking, AI translation failure visibility/retry, and bounded reader prefetch preparation. Regression tests added; current CI verification pending.
+- [x] First audit batch: cancellation propagation in shared suspend helpers, API rate-limit locking, AI translation failure visibility/retry, and bounded reader prefetch preparation. Regression tests added; compile issue found by CI and corrected in this follow-up; rerun pending.
 - [ ] Audit and repair native WorkManager payload persistence so queued downloads survive process death without silently succeeding with missing in-memory payloads.
 - [ ] Review remaining cancellation handling, WorkManager/native download recovery, crashes, ANRs, memory/CPU, UI responsiveness, and background work.
 - [ ] Review navigation, reader, downloads, persistence, and error states.
 - [ ] Review small-screen UI, themes, long titles, scrolling, and accessibility.
 - [ ] Regression-test existing working features affected by shared changes.
 - [ ] Complete the audit, verify a fresh APK artifact, then hand the app to the user for device acceptance testing.
-- [ ] Review crashes, ANRs, memory/CPU, UI responsiveness, and background work.
-- [ ] Review navigation, reader, downloads, persistence, and error states.
-- [ ] Review small-screen UI, themes, long titles, scrolling, and accessibility.
-- [ ] Regression-test existing working features affected by shared changes.
 
 ### WTR-Lab search — isolated repair committed; runtime acceptance pending
 - [x] Isolated search request/parser repair committed in `dce0c1ac6fe8d581092c3d1f3d5c29ce0afd1cf8`; uses the upstream `text=` query parameter and URL-encodes reserved characters.
 - [x] Focused WTR-Lab search unit tests are included in the passing JVM test suite on baseline run `51084643075`.
 - [ ] Verify actual WTR-Lab search on a device/account.
 - [ ] Do not modify login, embedded browser, persistent session, catalogue, novel loading, or chapter reading.
-- [ ] Fix WTR-Lab search only, in a separate isolated task.
-- [ ] Do not modify any other WTR-Lab functionality.
-- [ ] Regression-test the protected WTR-Lab features after the search fix.
 
 ## 11. Change log
 
@@ -517,6 +510,8 @@ These are outstanding verification tasks, not proof that every item is currently
 - Reduced reader prefetch serialization: bounded chapter fetch/parse preparation to three concurrent loads, made the requested-index set thread-safe, and moved image retrieval/translation outside the Markwon parse mutex. AI chapter context/checkpoint ownership remains serialized inside `AiTranslationManager`; this batch does not remove that safeguard.
 - Added cancellation propagation to chapter loading, legacy translation, reader opening, native download execution, and WorkManager refresh operations.
 - Added regression tests for cancelled API rate-limit waiters and suspend cancellation. Current-batch JVM tests/build are pending; do not describe these changes as verified until the new Actions run completes.
+- CI run `51092131509`: AliceSW live smoke passed, but Kotlin compilation failed because `Toast` was still referenced by the language-model download error handler after its import was removed. Restored the import; the follow-up CI run is pending.
+- Follow-up source review also moved chapter expansion inside the chapter-load `try/finally`, so cancellation while waiting for expansion cannot leave a permanent loading marker, and changed missing translated paragraphs from silent omission into a visible chapter failure.
 - Further audit remains required, including durable WorkManager payload restoration after process death, native download lifecycle, AI EPUB stop/resume/merge acceptance, provider key tests, navigation/settings/storage/performance review, and full WTR-Lab search runtime acceptance.
 - WTR-Lab was not modified in this batch. The previously committed isolated search repair remains the only WTR-Lab code change permitted.
 

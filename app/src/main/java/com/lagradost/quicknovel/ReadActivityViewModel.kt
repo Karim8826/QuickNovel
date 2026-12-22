@@ -11,6 +11,7 @@ import android.speech.tts.Voice
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.util.Log
+import android.widget.Toast
 import androidx.annotation.WorkerThread
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.toColorInt
@@ -949,56 +950,49 @@ class ReadActivityViewModel : ViewModel() {
             if (notify) notifyChapterUpdate(index)
         }
 
-        // we check for out of bounds and if it is out of bounds then try to expand it (Reddit next)
-        // we lock it here to prevent duplicate loading when init
-        chapterExpandMutex.withLock {
-            val preSize = book.size()
-            while (index >= book.size()) {
-                // will only expand once per session per chapter
-                if (hasExpanded.contains(book.size())) break
-                hasExpanded += book.size()
-
-                try {
-                    // we assume that the text is cached
-                    book.expand(book.getChapterData(book.size() - 1, reload = false))
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (t: Throwable) {
-                    logError(t)
+        val providerName = (book as? QuickBook)?.data?.meta?.apiName ?: "EPUB"
+        Log.i("QuickNovelChapter", "chapter_start provider=$providerName index=$index reload=$reload")
+        try {
+            // Expansion belongs inside the same try/finally as fetching. If the coroutine
+            // is cancelled while waiting for this mutex, the loading marker must still clear.
+            chapterExpandMutex.withLock {
+                val preSize = book.size()
+                while (index >= book.size()) {
+                    if (hasExpanded.contains(book.size())) break
+                    hasExpanded += book.size()
+                    try {
+                        book.expand(book.getChapterData(book.size() - 1, reload = false))
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (t: Throwable) {
+                        logError(t)
+                    }
                 }
+                if (preSize != book.size()) updateChapters()
             }
-            if (preSize != book.size()) updateChapters()
-        }
 
-        // if we are still out of bounds then return no more chapters
-        if (index >= book.size()) {
-            chapterMutex.withLock {
-                // only push one no more chapters
-                if (index == book.size()) {
-                    chapterData[index] =
+            // If we are still out of bounds then return no more chapters.
+            if (index >= book.size()) {
+                chapterMutex.withLock {
+                    chapterData[index] = if (index == book.size()) {
                         Resource.Failure(
                             null,
                             context?.getString(R.string.no_more_chapters) ?: "ERROR"
                         )
-                } else {
-                    chapterData[index] = null
+                    } else {
+                        null
+                    }
                 }
-                loading -= index
+                return
+            }
+
+            // We have verified we are within bounds, then set the index URL.
+            chapterMutex.withLock {
+                chapterData[index] = Resource.Loading(book.getLoadingStatus(index))
                 if (notify) notifyChapterUpdate(index)
             }
-            return
-        }
 
-        // we have verified we are within bounds, then set the loading to the index url
-        chapterMutex.withLock {
-            chapterData[index] = Resource.Loading(book.getLoadingStatus(index))
-            if (notify) notifyChapterUpdate(index)
-        }
-
-        // load the data and precalculate everything needed
-        val providerName = (book as? QuickBook)?.data?.meta?.apiName ?: "EPUB"
-        Log.i("QuickNovelChapter", "chapter_start provider=$providerName index=$index reload=$reload")
-        try {
+            // Load the data and precalculate everything needed.
             val data = safeApiCall {
                 book.getChapterData(index, reload).also {
                     Log.i("QuickNovelChapter", "chapter_fetch_success provider=$providerName index=$index chars=${it.length}")
@@ -1108,11 +1102,13 @@ class ReadActivityViewModel : ViewModel() {
         val out = ArrayList<TextSpan>()
         spans.forEachIndexed { i, originalSpan ->
             val hasImage = originalSpan.text.getSpans<AsyncDrawableSpan>().isNotEmpty()
-            val finalText =
-                if (hasImage)
-                    originalSpan.text
-                else
-                    (translatedLines.getOrNull(i) ?: return@forEachIndexed).toSpanned()
+            val finalText = when {
+                hasImage || originalSpan.text.isBlank() -> originalSpan.text
+                else -> translatedLines.getOrNull(i)?.toSpanned()
+                    ?: throw IllegalStateException(
+                        "Translation result is missing paragraph ${i + 1}."
+                    )
+            }
             val start = builder.length
             builder.append(finalText)
             val end = builder.length
