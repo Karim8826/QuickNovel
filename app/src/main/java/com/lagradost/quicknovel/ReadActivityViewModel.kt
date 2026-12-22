@@ -110,7 +110,7 @@ import java.io.InputStream
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.BitSet
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.TimeoutException
 import kotlin.reflect.KClass
@@ -1147,7 +1147,7 @@ class ReadActivityViewModel : ViewModel() {
         if (aiTranslationEnabled) {
             val appContext = context?.applicationContext
                 ?: throw IllegalStateException("QuickNovel context is unavailable for AI translation.")
-            val chapterIndex = spans.firstOrNull()?.index ?: 0
+            val chapterIndex = index
             val translatedList = try {
                 AiTranslationManager(appContext).translate(
                     // Image-only spans are preserved by getFinalTranslatedText and should not consume AI tokens.

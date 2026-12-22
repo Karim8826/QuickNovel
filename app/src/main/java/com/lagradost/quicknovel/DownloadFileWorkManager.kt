@@ -168,7 +168,9 @@ private inline fun <reified T : Any> readPendingPayload(context: Context, key: S
 }
 
 private fun removePendingPayload(context: Context, key: String) {
-    pendingWorkPreferences(context).edit().remove(key).commit()
+    check(pendingWorkPreferences(context).edit().remove(key).commit()) {
+        "Unable to remove the completed background download request."
+    }
 }
 
 // This is needed to keep download workers alive while Android restricts background networking.

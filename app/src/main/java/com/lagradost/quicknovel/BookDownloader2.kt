@@ -1150,11 +1150,14 @@ object NotificationHelper {
             context.createNotificationChannel()
         }
 
-        with(NotificationManagerCompat.from(context)) {
+        val notificationManager = NotificationManagerCompat.from(context)
+        val hasNotificationPermission = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (hasNotificationPermission && notificationManager.areNotificationsEnabled()) {
             try {
-                notify(id, builder.build())
-            } catch (t: Throwable) {
-                logError(t)
+                notificationManager.notify(id, builder.build())
+            } catch (securityException: SecurityException) {
+                logError(securityException)
             }
         }
 

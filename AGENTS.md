@@ -490,13 +490,17 @@ These are outstanding verification tasks, not proof that every item is currently
 - [x] Native downloader cancellation returns in-memory status to Idle while preserving incomplete chapter checkpoints.
 - [x] Reader chapter expansion can retry after transient errors; cancellation clears loading state under NonCancellable cleanup.
 - [x] AI EPUB Stop with zero completed chapters reports honestly and avoids building an empty EPUB; existing saved checkpoints are detected before deciding whether a partial EPUB exists.
-- [x] Pending WorkManager payloads are isolated in a dedicated preferences file excluded from backup; network-dependent jobs wait for connectivity, while local imports do not.
-- [x] Download library restore now continues past one damaged metadata record; download actions guard missing IDs.
+- [x] Pending WorkManager payloads are isolated in a dedicated preferences file excluded from cloud/device backup; network-dependent jobs wait for connectivity, while local imports do not unnecessarily require connectivity.
+- [x] Download library restore continues past one damaged metadata record; download actions guard missing IDs.
 - [x] AI translation locking is per novel/language pair, allowing independent novels to translate concurrently without racing context for the same novel.
+- [x] Android Lint blocker fixes in progress: API-23-safe collection operations, explicit notification permission handling, and predictive-back handling.
+- [x] AI credentials now reuse one encrypted SharedPreferences/MasterKey instance instead of rebuilding it on every getter.
+- [x] Reader AI translation now passes the actual chapter index directly rather than inferring it from the first text span.
+- [ ] Commit and verify the generated Lint baseline; 121 existing missing translations and the remaining legacy warnings must remain visible as documented debt, not silently deleted.
 - [ ] Review remaining cancellation handling, WorkManager/native download recovery, crashes, ANRs, memory/CPU, UI responsiveness, and background work.
 - [ ] Review navigation, reader, downloads, persistence, and error states.
 - [ ] Review small-screen UI, themes, long titles, scrolling, and accessibility.
-- [ ] Run Android Lint and inspect/fix all findings.
+- [ ] Review high-risk dependency warnings, including BouncyCastle trust-manager warnings originating in the PDFBox dependency.
 - [ ] Regression-test existing working features affected by shared changes.
 - [ ] Complete the audit, verify a fresh APK artifact, then hand the app to the user for device acceptance testing.
 
@@ -506,6 +510,13 @@ These are outstanding verification tasks, not proof that every item is currently
 - Test long-running jobs on Android 15/16, including shortened timeout/quota scenarios. If real-device UX is degraded, evaluate JobScheduler user-initiated data transfer jobs for user-triggered downloads; keep AI translation/EPUB processing checkpointed.
 - References: https://developer.android.com/develop/background-work/background-tasks/data-transfer-options and https://developer.android.com/develop/background-work/services/fgs/timeout and https://developer.android.com/about/versions/16/behavior-changes-all.
 
+### Android Lint findings — run 51099131464 (2026-12-22)
+- JVM unit tests passed and AliceSW live API smoke passed; the build job failed at Android Lint before APK assembly.
+- Lint reported 127 errors: 121 incomplete translations (pre-existing missing Russian/Spanish/Turkish translations), four API-compatibility findings, one missing notification permission guard, and one predictive-back finding. This batch fixes the six runtime/API findings; new English-only strings are marked non-translatable.
+- Lint also reported 581 warnings and two hints. High-risk findings are being reviewed; legacy translation/accessibility/manifest/dependency warnings will be captured in a committed baseline so future new issues fail CI.
+- The report artifact is available from [run 51099131464](https://github.com/Karim8826/QuickNovel/actions/runs/51099131464); artifact ID `17562849678`.
+- BouncyCastle trust-manager findings originate in the PDFBox transitive dependency; confirm dependency path and keep network TLS verification in the app's own HTTP stack unchanged.
+
 ### WTR-Lab search — isolated repair committed; runtime acceptance pending
 - [x] Isolated search request/parser repair committed in `dce0c1ac6fe8d581092c3d1f3d5c29ce0afd1cf8`; uses the upstream `text=` query parameter and URL-encodes reserved characters.
 - [x] Focused WTR-Lab search unit tests are included in the passing JVM test suite on baseline run `51084643075`.
@@ -514,7 +525,18 @@ These are outstanding verification tasks, not proof that every item is currently
 
 ## 11. Change log
 
-### 2026-12-22 — Download scheduling, state recovery, and Android Lint (CI pending)
+### 2026-12-22 — Android Lint blockers, encrypted settings cache, and reader index hardening (CI pending)
+- Replaced API-24-only map/set methods in the reader, AI settings/context, and AliceSW catalogue merge.
+- Added explicit POST_NOTIFICATIONS and app notification-enabled checks before posting normal download notifications.
+- Moved reader back handling to OnBackPressedDispatcher/OnBackPressedCallback for predictive-back compatibility while preserving volume-key handling.
+- Cached EncryptedSharedPreferences and its MasterKey to avoid rebuilding encryption infrastructure on every settings/key-status read.
+- Marked new English fallback resources non-translatable and moved AI reader labels out of hardcoded layout text.
+- Passed the actual chapter index to AI translation instead of deriving it from the first text span.
+- Added a one-time Lint baseline generation step. The generated baseline must be reviewed and committed; do not regenerate it on every build.
+- JVM tests and AliceSW live smoke passed in run [51099131464](https://github.com/Karim8826/QuickNovel/actions/runs/51099131464); Lint blockers and legacy translation debt are being addressed in this batch.
+
+
+### 2026-12-22 — Download scheduling, state recovery, and Android Lint (JVM tests passed; Lint baseline pending)
 - Pending WorkManager payloads now use a dedicated SharedPreferences file excluded from cloud/device backup, avoiding stale restored requests when WorkManager's database is not restored.
 - Native download and bookmark-refresh jobs now wait for a connected network; local file imports do not unnecessarily require connectivity.
 - MainActivity initializes BookState after its base onCreate call; BookState restores each download record independently so one damaged record cannot abort the rest of library restoration.

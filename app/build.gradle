@@ -59,6 +59,10 @@ android {
         jvmTarget = JavaVersion.VERSION_11.toString()
         freeCompilerArgs = ['-XXLanguage:+PropertyParamAnnotationDefaultTargetMode']
     }
+    lint {
+        baseline = file("lint-baseline.xml")
+    }
+
     namespace 'com.lagradost.quicknovel'
 }
 

@@ -346,11 +346,19 @@
     <string name="apk_installer_package_installer">PackageInstaller</string>
     <string name="spoilers">Spoilers</string>
     <string name="max_concurrent_downloads">Max parallel downloads</string>
-    <string name="chapter_expand_failed">Unable to load more chapters. Tap to retry.</string>
-    <string name="chapter_expand_empty">No chapters are available to expand from.</string>
-    <string name="ai_export_partial_saved_description">Your partial translated EPUB has been saved in the QuickNovel library. Start the export again to continue; completed chapter checkpoints will be reused.</string>
-    <string name="ai_export_stopped_empty_description">The export stopped before any chapters were completed. No partial EPUB was created. You can start the export again when ready.</string>
-    <string name="ai_export_stopped_empty_status">Stopped before any translated chapters were completed.</string>
-    <string name="ai_export_partial_saved_status">Stopped. Partial AI EPUB saved.</string>
-    <string name="ai_export_stopped_no_chapters_notification">%1$s: no translated chapters were completed, so no partial EPUB was created.</string>
+    <string name="chapter_expand_failed" translatable="false">Unable to load more chapters. Tap to retry.</string>
+    <string name="chapter_expand_empty" translatable="false">No chapters are available to expand from.</string>
+    <string name="ai_export_partial_saved_description" translatable="false">Your partial translated EPUB has been saved in the QuickNovel library. Start the export again to continue; completed chapter checkpoints will be reused.</string>
+    <string name="ai_export_stopped_empty_description" translatable="false">The export stopped before any chapters were completed. No partial EPUB was created. You can start the export again when ready.</string>
+    <string name="ai_export_stopped_empty_status" translatable="false">Stopped before any translated chapters were completed.</string>
+    <string name="ai_export_partial_saved_status" translatable="false">Stopped. Partial AI EPUB saved.</string>
+    <string name="ai_export_stopped_no_chapters_notification" translatable="false">%1$s: no translated chapters were completed, so no partial EPUB was created.</string>
+    <string name="built_in_translation" translatable="false">Built-in translation</string>
+    <string name="native_google_translation_settings" translatable="false">Native Google translation settings</string>
+    <string name="ai_chapter_translation" translatable="false">AI chapter translation</string>
+    <string name="ai_chapter_translation_description" translatable="false">Separate model and language settings. This mode replaces built-in translation.</string>
+    <string name="auto_detect_language" translatable="false">Auto detect</string>
+    <string name="english_language_name" translatable="false">English</string>
+    <string name="ai_translation_free_tier_notice" translatable="false">Use free-tier or trial keys only. QuickNovel never changes your provider plan or switches to paid models. Your provider may still bill if the key belongs to a paid plan or paid usage is enabled.</string>
+    <string name="ai_translation_gemini_privacy_notice" translatable="false">Google may use content sent through its free Gemini API tier to improve Google products. Check each provider's data policy before sending private text.</string>
 </resources>

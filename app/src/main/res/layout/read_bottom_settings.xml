@@ -129,7 +129,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="15dp"
-                    android:text="Built-in translation"
+                    android:text="@string/built_in_translation"
                     android:textStyle="bold"
                     android:textSize="16sp" />
 
@@ -137,7 +137,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:text="Native Google translation settings"
+                    android:text="@string/native_google_translation_settings"
                     android:textSize="13sp"
                     android:alpha="0.75" />
 
@@ -193,7 +193,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="AI chapter translation"
+                    android:text="@string/ai_chapter_translation"
                     android:textStyle="bold"
                     android:textSize="16sp" />
 
@@ -201,7 +201,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:text="Separate model and language settings. This mode replaces built-in translation."
+                    android:text="@string/ai_chapter_translation_description"
                     android:textSize="13sp"
                     android:alpha="0.75" />
 
@@ -225,7 +225,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Auto detect" />
+                        android:text="@string/auto_detect_language" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/read_ai_to"
@@ -233,7 +233,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="English" />
+                        android:text="@string/english_language_name" />
                 </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton

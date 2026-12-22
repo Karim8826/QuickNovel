@@ -1,12 +1,15 @@
 package com.lagradost.quicknovel.util.translation.ai
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
 /** Local encrypted credentials; never written to ordinary preferences or logs. */
 object AiTranslationSettings {
     private const val PREFS_NAME = "quicknovel_ai_secrets"
+    private val preferencesLock = Any()
+    @Volatile private var cachedPreferences: SharedPreferences? = null
     private const val KEYS = "gemini_keys"
     private const val ACTIVE_KEY = "active_gemini_key"
     private const val COHERE_KEYS = "cohere_keys"
@@ -79,7 +82,8 @@ object AiTranslationSettings {
                         if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
                     }.toMap().toMutableMap()
                 if (!oldActive.isNullOrBlank()) {
-                    mappings.putIfAbsent(keyFingerprint(oldActive), legacyAccountId)
+                    val fingerprint = keyFingerprint(oldActive)
+                if (!mappings.containsKey(fingerprint)) mappings[fingerprint] = legacyAccountId
                 }
                 prefs.edit()
                     .putString(CLOUDFLARE_ACCOUNT_IDS, mappings.entries.joinToString("\n") { "${it.key}=${it.value}" })
@@ -321,16 +325,20 @@ object AiTranslationSettings {
         preferences(context).edit().putString("gemini_model", model.trim()).apply()
     }
 
-    private fun preferences(context: Context) =
-        EncryptedSharedPreferences.create(
-            context.applicationContext,
-            PREFS_NAME,
-            MasterKey.Builder(context.applicationContext)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build(),
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
+    private fun preferences(context: Context): SharedPreferences {
+        cachedPreferences?.let { return it }
+        return synchronized(preferencesLock) {
+            cachedPreferences ?: EncryptedSharedPreferences.create(
+                context.applicationContext,
+                PREFS_NAME,
+                MasterKey.Builder(context.applicationContext)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build(),
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            ).also { cachedPreferences = it }
+        }
+    }
 
     fun clear(context: Context) {
         preferences(context).edit().clear().apply()
