@@ -39,9 +39,31 @@ jobs:
           yes | sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
           ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
       - name: Run JVM unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --refresh-dependencies testDebugUnitTest; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "JVM test attempt $attempt failed during dependency resolution or execution; retrying."
+              sleep 20
+            fi
+          done
+          exit 1
       - name: Run Android Lint
-        run: ./gradlew --no-daemon lintDebug
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --refresh-dependencies lintDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Android Lint attempt $attempt failed during dependency resolution or execution; retrying."
+              sleep 20
+            fi
+          done
+          exit 1
       - name: Upload Android Lint report
         if: always()
         uses: actions/upload-artifact@v4

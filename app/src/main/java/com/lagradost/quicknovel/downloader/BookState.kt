@@ -246,51 +246,51 @@ object BookState {
             val keys = getKeys(DOWNLOAD_FOLDER) ?: return@launchSafe
             keys.forEach { key ->
                 try {
-                val res =
-                    getKey<DownloadFragment.DownloadData>(key) ?: return@forEach
-                val localId = BookDownloader2Helper.generateId(res.apiName, res.author, res.name)
-                val response = ImmutableSearchResponse.from(localId, res)
-                val files = BookFileHandle(
-                    apiName = response.apiName,
-                    author = response.author,
-                    name = response.name,
-                    fileDir = context.filesDir,
-                    cacheDir = context.cacheDir
-                )
-                val downloads = getDownloads(files = files)
-                if (downloads.isEmpty) {
-                    removeKey(key)
-                    return@forEach
-                }
-                val downloadOffset = getKey<Int>(DOWNLOAD_OFFSET, localId.toString()) ?: 0
-                val downloadTotal = getKey<Int>(DOWNLOAD_TOTAL, localId.toString()) ?: 0
-                currentStatusMap.putIfAbsent(
-                    localId,
-                    BookStatus(
-                        handle = BookHandle(
-                            notification = Channel(
-                                capacity = 1,
-                                onBufferOverflow = BufferOverflow.DROP_OLDEST
-                            ),
-                            files = files,
-                            mutex = Mutex(),
-                            id = localId
-                        ),
-                        response = response.copy(
-                            visualTotalChapters = downloadTotal,
-                            downloadState = ImmutableDownloadState(
-                                chapterProgress = null,
-                                downloadedChapters = downloads,
-                                pendingChapters = BitSet(),
-                                downloadedBytes = 0L,
-                                totalBytes = 0L,
-                                downloadStatus = BookDownloadStatus.Idle,
-                                error = null,
-                                downloadOffset = downloadOffset
-                            )
-                        ),
+                    val res =
+                        getKey<DownloadFragment.DownloadData>(key) ?: return@forEach
+                    val localId = BookDownloader2Helper.generateId(res.apiName, res.author, res.name)
+                    val response = ImmutableSearchResponse.from(localId, res)
+                    val files = BookFileHandle(
+                        apiName = response.apiName,
+                        author = response.author,
+                        name = response.name,
+                        fileDir = context.filesDir,
+                        cacheDir = context.cacheDir
                     )
-                )
+                    val downloads = getDownloads(files = files)
+                    if (downloads.isEmpty) {
+                        removeKey(key)
+                        return@forEach
+                    }
+                    val downloadOffset = getKey<Int>(DOWNLOAD_OFFSET, localId.toString()) ?: 0
+                    val downloadTotal = getKey<Int>(DOWNLOAD_TOTAL, localId.toString()) ?: 0
+                    currentStatusMap.putIfAbsent(
+                        localId,
+                        BookStatus(
+                            handle = BookHandle(
+                                notification = Channel(
+                                    capacity = 1,
+                                    onBufferOverflow = BufferOverflow.DROP_OLDEST
+                                ),
+                                files = files,
+                                mutex = Mutex(),
+                                id = localId
+                            ),
+                            response = response.copy(
+                                visualTotalChapters = downloadTotal,
+                                downloadState = ImmutableDownloadState(
+                                    chapterProgress = null,
+                                    downloadedChapters = downloads,
+                                    pendingChapters = BitSet(),
+                                    downloadedBytes = 0L,
+                                    totalBytes = 0L,
+                                    downloadStatus = BookDownloadStatus.Idle,
+                                    error = null,
+                                    downloadOffset = downloadOffset
+                                )
+                            ),
+                        )
+                    )
             
                 } catch (cancelled: CancellationException) {
                     throw cancelled
