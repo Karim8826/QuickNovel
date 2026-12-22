@@ -249,7 +249,7 @@ class DownloadViewModel2(
     }
 
     private fun streamEpub(response: ImmutableSearchResponse) = viewModelScope.launch {
-        val id = response.id!!
+        val id = response.id ?: return@launch
         try {
             BookReader.streamRead(response, generating = {
                 updateState {
@@ -332,7 +332,7 @@ class DownloadViewModel2(
             }
 
             SearchResponseOperation.Pause -> {
-                val id = action.response.id!!
+                val id = action.response.id ?: return
                 BookNotifications.notify(
                     id,
                     BookAction.Pause
@@ -340,7 +340,7 @@ class DownloadViewModel2(
             }
 
             SearchResponseOperation.Resume -> {
-                val id = action.response.id!!
+                val id = action.response.id ?: return
                 BookNotifications.notify(
                     id,
                     BookAction.Resume
@@ -348,7 +348,7 @@ class DownloadViewModel2(
             }
 
             SearchResponseOperation.Stop -> {
-                val id = action.response.id!!
+                val id = action.response.id ?: return
                 BookNotifications.notify(
                     id,
                     BookAction.Stop

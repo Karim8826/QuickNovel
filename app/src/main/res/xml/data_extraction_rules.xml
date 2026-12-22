@@ -6,5 +6,6 @@
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="quicknovel_ai_secrets.xml" />
+            <exclude domain="sharedpref" path="quicknovel_pending_work.xml" />
     </device-transfer>
 </data-extraction-rules>

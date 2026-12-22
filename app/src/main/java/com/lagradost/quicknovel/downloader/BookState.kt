@@ -245,7 +245,7 @@ object BookState {
         setupMutex.withLock {
             val keys = getKeys(DOWNLOAD_FOLDER) ?: return@launchSafe
             keys.forEach { key ->
-                try { key ->
+                try {
                 val res =
                     getKey<DownloadFragment.DownloadData>(key) ?: return@forEach
                 val localId = BookDownloader2Helper.generateId(res.apiName, res.author, res.name)

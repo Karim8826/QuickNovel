@@ -522,6 +522,7 @@ These are outstanding verification tasks, not proof that every item is currently
 - AI translation mutex is now per novel/language pair, preserving same-novel context ordering while allowing independent novels to translate concurrently.
 - Added an Android Lint CI step and report artifact. Build/lint verification pending.
 - Android 15/16 long-running WorkManager quota behavior is documented above; runtime testing is still required.
+- Pre-push review caught and corrected a malformed per-record restore wrapper, remaining nullable-ID force unwraps, and the missing device-transfer backup exclusion before this batch was pushed.
 
 
 ### 2026-12-22 — Reader expansion and empty AI EPUB stop recovery (CI verified)
