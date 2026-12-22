@@ -497,6 +497,13 @@ These are outstanding verification tasks, not proof that every item is currently
 
 ## 11. Change log
 
+### 2026-12-22 — Rejected WTR-Lab query-parameter reversal; symptom investigation remains open
+- A follow-up audit of the December 18 branch history and current Novel Finder references showed that `q=` had deliberately been restored as the canonical Novel Finder parameter in commit `ceadc6079bd7775c0f9bc11295a17b75694a90bc`; the user subsequently reported WTR-Lab working. Third-party current Novel Finder scripts also preserve `q` as a supported URL parameter. The earlier assumption that `text=` was correct relied on an older upstream provider and was not sufficient evidence for changing the current integration.
+- Reverted the premature `q` → `text` change and restored the matching regression test. The temporary commit `09d3c9bf5cfe030ae082d1726b84071ad07d6da5` must not be treated as a WTR-Lab fix.
+- The supplied diagnostic log shows WTR-Lab search running through pages 1–10 and parsing ten unique cards per page; it does not record the query string, result titles, or the visible UI outcome. This proves requests and card parsing ran, but does not prove that the results matched the user's query or were displayed correctly.
+- Next step: establish the exact visible failure (no results, unrelated results, or progress/spinner not completing), then trace only that failing path. Do not change the canonical `q` parameter again without live evidence. Focused test/build for the restored source is pending.
+- No WTR-Lab protected functionality outside search was modified.
+
 ### 2026-12-22 — Isolated WTR-Lab search query repair (verification pending)
 - Compared the current search implementation with the upstream QuickNovel WTR-Lab provider and the site's current Novel Finder documentation.
 - Found a concrete request regression: the app generated `/en/novel-finder?q=...`, while the upstream provider uses the site's `text` search parameter. The diagnostic export showed the app parsing ten cards per page across ten pages, which is consistent with the page returning results while the intended text filter is not being applied.
