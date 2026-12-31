@@ -595,13 +595,13 @@ private data class AiSettingsSnapshot(
                         Text("Loading encrypted AI settings…")
                     } else {
                     Text(
-                        text = context.getString(R.string.ai_translation_free_tier_notice),
+                        text = stringResource(R.string.ai_translation_free_tier_notice),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (provider == AiTranslationSettings.PROVIDER_GEMINI) {
                         Text(
-                            text = context.getString(R.string.ai_translation_gemini_privacy_notice),
+                            text = stringResource(R.string.ai_translation_gemini_privacy_notice),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

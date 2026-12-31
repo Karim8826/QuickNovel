@@ -761,3 +761,16 @@ These are outstanding verification tasks, not proof that every item is currently
 ### 2026-12-22 — Restrict stale-EPUB fallback to well-formed checkpoint names
 - Centralized AI checkpoint filename validation and used it when deciding whether invalid checkpoint files should suppress the legacy EPUB-only fallback. Malformed files such as `ai_translated_bad.txt` no longer count as valid chapter checkpoint files.
 - Added a focused filename-validation regression test.
+
+
+### 2026-12-31 — AliceSW website-route and catalogue resilience repair; release-gate cleanup
+- Re-read the current branch bible and inspected branch HEAD `30b637dbd80f263b4387ca32d75adab990c7ab47` before editing.
+- Reviewed the user-uploaded diagnostic export (captured 2026-12-31). It contains AI translation request failures (Gemini 400/429 and transient 503 responses, plus later Cloudflare/translation integrity failures), but it contains no AliceSW catalogue operation or catalogue stack trace. Those AI failures are not presented as the cause of the catalogue outage.
+- Verified current AliceSW public routing has moved to `/books/{book_no}`; the old `/novel/{id}.html` route is retired. The current API distinguishes the public book number from the internal API book ID through `/api/v1/books/by-no/{book_no}`.
+- Identified a catalogue resilience defect: catalogue cards were dropped entirely when metadata translation failed, because the card builder required a translated title. Catalogue loading also invoked the slower offline translation fallback, potentially delaying the catalogue while an on-device model initializes. The repair uses bounded online-only metadata translation for catalogue cards and preserves the original title if translation is unavailable.
+- Added support for current and wrapped catalogue response shapes, nested book result records, separate public book numbers/internal API IDs, and current `/books/{book_no}` public links. Added safe catalogue request/parse diagnostics without logging tokens or credentials.
+- Expanded the live AliceSW smoke test to validate book-number lookup and the current public book route. Added unit coverage for wrapped catalogue payloads, nested search records, translation-unavailable title fallback, and current public URLs.
+- Fixed the two Compose Lint findings in AI settings by using Compose `stringResource` instead of querying resources through `LocalContext.current`.
+- Previous verification baseline: run `51118266333` passed JVM unit tests and the then-current live AliceSW smoke test, but failed Android Lint (2 errors, 561 warnings, 2 hints; 114 existing MissingTranslation entries filtered by the reviewed baseline). APK assembly was skipped; no installable artifact was produced.
+- Current code, tests, smoke checks, and this bible update are being committed together. A fresh workflow must pass unit tests, Lint, debug APK assembly/upload, and the expanded live AliceSW smoke suite before any APK is described as installable.
+- WTR-Lab source and behavior remain untouched.

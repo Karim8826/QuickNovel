@@ -210,12 +210,30 @@ async def main():
     candidates = bounded or candidates
     candidates.sort(key=lambda book: int(book.get("chapter_count") or 0), reverse=True)
     book = candidates[0]
-    book_id = book["id"]
-    print(f"INFO selected regression book id={book_id} advertised_chapters={book.get('chapter_count')}")
+    book_no = book.get("book_no") or book.get("book_number") or book.get("no") or book["id"]
+    print(f"INFO selected regression book id={book['id']} book_no={book_no} advertised_chapters={book.get('chapter_count')}")
 
+    by_no_payload = check("current public book-number lookup", lambda: get_json(f"/api/v1/books/by-no/{book_no}"))
+    by_no = unwrap(by_no_payload)
+    assert isinstance(by_no, dict) and (by_no.get("id") or by_no.get("book_id")), "book-number lookup did not return an internal ID"
+    book_id = by_no.get("id") or by_no.get("book_id")
     detail_payload = check("book detail endpoint", lambda: get_json(f"/api/v1/books/{book_id}"))
     detail = unwrap(detail_payload)
     assert isinstance(detail, dict) and detail.get("title"), "book detail is missing title"
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        try:
+            page = await browser.new_page(user_agent=USER_AGENT, locale="zh-CN")
+            response = await page.goto(f"{SITE}/books/{book_no}", wait_until="domcontentloaded", timeout=45_000)
+            assert response is not None and response.status < 400, "current public /books/{book_no} route failed"
+            await page.wait_for_function(
+                "() => (document.body.innerText || '').trim().length > 100",
+                timeout=30_000,
+            )
+            print("PASS current public book detail route /books/{book_no}")
+        finally:
+            await browser.close()
 
     catalogue_payload = check(
         "complete chapter catalogue endpoint",

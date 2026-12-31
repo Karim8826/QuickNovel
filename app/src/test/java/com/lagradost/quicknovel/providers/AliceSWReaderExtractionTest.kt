@@ -1,6 +1,7 @@
 package com.lagradost.quicknovel.providers
 
 import org.junit.Assert.assertEquals
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -122,4 +123,38 @@ class AliceSWReaderExtractionTest {
         AliceSWProvider.extractExportChapterParagraphs("<html><body><main><div id='__next'></div></main></body></html>")
     }
 
+    @Test
+    fun currentCatalogueResponseSupportsWrappedBooksAndKeepsChineseTitleWhenTranslationFails() {
+        val payload = ObjectMapper().readTree(
+            """{"data":{"items":[{"id":123,"book_no":830887,"title":"中文书名"}]}}"""
+        )
+        val books = AliceSWProvider.run { payload.listFromResponse() }
+        assertEquals(1, books.size)
+        assertEquals("123", AliceSWProvider.bookId(books.first()))
+        assertEquals("830887", AliceSWProvider.bookNumber(books.first()))
+        assertEquals("中文书名", AliceSWProvider.catalogueTitle(books.first(), emptyMap()))
+    }
+
+    @Test
+    fun currentCatalogueSupportsNestedBookSearchResults() {
+        val payload = ObjectMapper().readTree(
+            """{"data":{"items":[{"book_id":321,"book":{"id":321,"book_no":98765,"title":"Nested title"}}]}}"""
+        )
+        val item = AliceSWProvider.run { payload.listFromResponse() }.single()
+        assertEquals("321", AliceSWProvider.bookId(item))
+        assertEquals("98765", AliceSWProvider.bookNumber(item))
+        assertEquals("Nested title", AliceSWProvider.catalogueTitle(item, emptyMap()))
+    }
+
+    @Test
+    fun publicBookUrlUsesCurrentBooksRouteAndBookNumber() {
+        assertEquals(
+            "https://alicesw5.homes/books/830887",
+            AliceSWProvider.publicBookUrl("https://alicesw5.homes/api/v1/books/123?website_book_no=830887")
+        )
+        assertEquals(
+            "https://alicesw5.homes/books/830887",
+            AliceSWProvider.publicBookUrl("https://alicesw5.homes/books/830887")
+        )
+    }
 }

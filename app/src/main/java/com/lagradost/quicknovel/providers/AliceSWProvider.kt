@@ -97,23 +97,51 @@ object AliceSWProvider : MainAPI() {
     private fun JsonNode.string(vararg names: String): String? =
         field(*names)?.asText()?.takeIf { it.isNotBlank() && it != "null" }
 
-    private fun JsonNode.listFromResponse(): List<JsonNode> {
-        val root = field("data") ?: this
-        val list = root.field("items", "books") ?: if (root.isArray) root else null
-        if (list == null || !list.isArray) return emptyList()
-        return list.toList()
+    internal fun JsonNode.listFromResponse(): List<JsonNode> {
+        val root = field("data", "result") ?: this
+        if (root.isArray) return root.toList()
+        val list = root.field("items", "books", "results", "records", "list")
+        return list?.takeIf { it.isArray }?.toList().orEmpty()
     }
 
-    /** Public HTML route used by the AliceSW website; API URLs must never be opened in a browser. */
+    private fun JsonNode.bookRecord(): JsonNode = field("book") ?: this
+
+    internal fun bookId(item: JsonNode): String? =
+        item.string("book_id") ?: item.bookRecord().string("id", "book_id", "book_no", "no")
+
+    internal fun bookNumber(item: JsonNode): String? =
+        item.string("book_no", "book_number", "no")
+            ?: item.bookRecord().string("book_no", "book_number", "no")
+
+    internal fun catalogueTitle(item: JsonNode, translations: Map<String, String>): String? {
+        val sourceTitle = item.string("book_title") ?: item.bookRecord().string("title", "name")
+        return sourceTitle?.let { translated(it, translations) ?: it }
+    }
+
+    /** AliceSW's current public route is /books/{book_no}; the API still uses its internal id. */
     fun publicBookUrl(apiOrBookUrl: String): String? {
-        val id = Regex("/books/(\\d+)").find(apiOrBookUrl)?.groupValues?.get(1)
-            ?: Regex("/novel/(\\d+)\\.html").find(apiOrBookUrl)?.groupValues?.get(1)
+        val bookNo = Regex("[?&]website_book_no=(\\d+)").find(apiOrBookUrl)?.groupValues?.get(1)
+            ?: Regex("/books/(?:id/)?(\\d+)").find(apiOrBookUrl)?.groupValues?.get(1)
             ?: return null
-        return "$mainUrl/novel/$id.html"
+        return "$mainUrl/books/$bookNo"
     }
 
-    private fun bookId(item: JsonNode): String? =
-        item.string("id", "book_id", "book_no", "no")
+    private suspend fun resolveBookApiId(url: String, headers: Map<String, String>): Pair<String, String?> {
+        val apiId = Regex("/api/v1/books/(\\d+)").find(url)?.groupValues?.get(1)
+        val explicitBookNo = Regex("[?&]website_book_no=(\\d+)").find(url)?.groupValues?.get(1)
+        if (apiId != null) return apiId to explicitBookNo
+
+        val bookNo = Regex("/books/(?:id/)?(\\d+)").find(url)?.groupValues?.get(1)
+            ?: throw ErrorLoadingException("Invalid AliceSW book URL")
+        val lookupRoot = parseJson<JsonNode>(
+            app.get("$mainUrl/api/v1/books/by-no/$bookNo", headers = headers, timeout = 25).text
+        )
+        val lookup = lookupRoot.field("data") ?: lookupRoot
+        val id = lookup.string("id", "book_id")
+            ?: lookup.field("book")?.string("id", "book_id")
+            ?: throw ErrorLoadingException("AliceSW book-number lookup did not return an internal book ID")
+        return id to bookNo
+    }
 
     private fun tagStrings(item: JsonNode): List<String> =
         item.field("tags")?.takeIf { it.isArray }?.mapNotNull { tag ->
@@ -236,13 +264,22 @@ object AliceSWProvider : MainAPI() {
         }
 
     private fun toSearch(item: JsonNode, translations: Map<String, String>): SearchResponse? {
+        val record = item.bookRecord()
         val id = bookId(item) ?: return null
-        val title = translated(item.string("title", "name"), translations) ?: return null
-        return newSearchResponse(title, "$mainUrl/api/v1/books/$id") {
-            posterUrl = item.string("cover_url", "cover", "coverUrl")?.let { fixUrl(it) }
-            synopsis = translated(item.string("synopsis", "description", "intro"), translations)
-            latestChapter = translated(item.string("last_chapter_title", "last_chapter"), translations)
-            tags = tagStrings(item).mapNotNull { translated(it, translations) }.takeIf { it.isNotEmpty() }
+        // A failed/blocked metadata translator must never erase the catalogue.
+        // Keep the original Chinese title as a usable fallback.
+        val title = catalogueTitle(item, translations) ?: return null
+        val bookNo = bookNumber(item)
+        val apiUrl = "$mainUrl/api/v1/books/$id" +
+            (bookNo?.let { "?website_book_no=$it" } ?: "")
+        val cover = item.string("book_cover_url") ?: record.string("cover_url", "cover", "coverUrl")
+        val synopsis = item.string("book_synopsis") ?: record.string("synopsis", "description", "intro")
+        val latest = record.string("last_chapter_title", "last_chapter")
+        return newSearchResponse(title, apiUrl) {
+            posterUrl = cover?.let { fixUrl(it) }
+            synopsis = translated(synopsis, translations) ?: synopsis
+            latestChapter = translated(latest, translations) ?: latest
+            tags = tagStrings(record).mapNotNull { translated(it, translations) ?: it }.takeIf { it.isNotEmpty() }
         }
     }
 
@@ -256,20 +293,24 @@ object AliceSWProvider : MainAPI() {
 
         val stale = synchronized(catalogueCache) { catalogueCache[url]?.second }
         val json = try {
-            parseJson<JsonNode>(app.get(url, headers = authHeaders(), timeout = 25).text)
+            val response = app.get(url, headers = authHeaders(), timeout = 25)
+            Log.i("AliceSWProvider", "catalogue_response http=${response.code} path=${url.substringAfter(mainUrl)} chars=${response.text.length}")
+            if (!response.isSuccessful) throw ErrorLoadingException("AliceSW catalogue returned HTTP ${response.code}")
+            parseJson<JsonNode>(response.text)
         } catch (cancelled: CancellationException) {
-            // Never turn a cancelled/stale screen request into a successful cache result.
             throw cancelled
         } catch (error: Exception) {
-            // A previously loaded page is better than a blank screen during a
-            // temporary AliceSW outage or an unusually slow catalogue response.
+            Log.w("AliceSWProvider", "catalogue_request_failed path=${url.substringAfter(mainUrl)} reason=${error.javaClass.simpleName}")
             if (!stale.isNullOrEmpty()) return stale
             throw error
         }
         val items = json.listFromResponse()
-        // Catalogue cards only need an English title. Avoid translating descriptions,
-        // tags and latest-chapter text for every result; those are book-detail metadata.
-        val translations = translateMetadata(items.mapNotNull { it.string("title", "name") })
+        Log.i("AliceSWProvider", "catalogue_parsed items=${items.size}")
+        // Catalogue cards should not wait for an offline model download. If online
+        // metadata translation fails, toSearch keeps the original title instead.
+        val translations = translateMetadataFast(items.mapNotNull { item ->
+            item.string("book_title") ?: item.bookRecord().string("title", "name")
+        })
         val books = items.mapNotNull { toSearch(it, translations) }
         synchronized(catalogueCache) {
             catalogueCache[url] = System.currentTimeMillis() to books
@@ -358,12 +399,9 @@ object AliceSWProvider : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val id = Regex("/books/(\\d+)").find(url)?.groupValues?.get(1)
-            ?: url.trimEnd('/').substringAfterLast('/').takeIf { it.all(Char::isDigit) }
-            ?: throw ErrorLoadingException("Invalid AliceSW book URL")
-
-        val apiUrl = "$mainUrl/api/v1/books/$id"
         val headers = authHeaders()
+        val (id, bookNo) = resolveBookApiId(url, headers)
+        val apiUrl = "$mainUrl/api/v1/books/$id" + (bookNo?.let { "?website_book_no=$it" } ?: "")
         val root = parseJson<JsonNode>(app.get(apiUrl, headers = headers).text)
         val book = root.get("data")?.takeUnless { it.isNull } ?: root
 
@@ -442,12 +480,10 @@ object AliceSWProvider : MainAPI() {
      * This deliberately uses the live API, not the retired www.alicesw.com HTML routes.
      */
     suspend fun loadExportBook(bookUrl: String): AliceSWExportBook {
-        val id = Regex("/books/(\\d+)").find(bookUrl)?.groupValues?.get(1)
-            ?: bookUrl.trimEnd('/').substringAfterLast('/').takeIf { it.all(Char::isDigit) }
-            ?: throw ErrorLoadingException("Invalid AliceSW book URL")
-
+        val headers = authHeaders()
+        val (id, _) = resolveBookApiId(bookUrl, headers)
         val root = parseJson<JsonNode>(
-            app.get("$mainUrl/api/v1/books/$id", headers = authHeaders()).text
+            app.get("$mainUrl/api/v1/books/$id", headers = headers).text
         )
         val book = root.get("data")?.takeUnless { it.isNull } ?: root
         val originalTitle = book.string("title", "name")
