@@ -774,3 +774,12 @@ These are outstanding verification tasks, not proof that every item is currently
 - Previous verification baseline: run `51118266333` passed JVM unit tests and the then-current live AliceSW smoke test, but failed Android Lint (2 errors, 561 warnings, 2 hints; 114 existing MissingTranslation entries filtered by the reviewed baseline). APK assembly was skipped; no installable artifact was produced.
 - Current code, tests, smoke checks, and this bible update are being committed together. A fresh workflow must pass unit tests, Lint, debug APK assembly/upload, and the expanded live AliceSW smoke suite before any APK is described as installable.
 - WTR-Lab source and behavior remain untouched.
+
+
+### 2026-12-31 — Correct compile regression and single-chunk AI response recovery
+- Follow-up run `53024053923` confirmed the live AliceSW API/reader smoke suite passed, but the build job failed before tests ran: `AliceSWProvider.kt:280` attempted to assign to a local `val synopsis` because it shadowed the `SearchResponse.synopsis` property inside the builder. Android Lint and APK assembly were correctly skipped. Renamed the local value to `bookSynopsis`; no behavior change beyond resolving the shadowing.
+- Re-reviewed the uploaded logcat and traced five `IllegalStateException` translation failures to a single-item batch whose only returned translation had an unexpected chunk ID. Because exactly one chunk was requested and exactly one translation was returned, positional recovery is unambiguous. Moved batch parsing into the pure `AiTranslationResponseParser` and now remap that sole item to the sole requested ID; multi-item batches still reject missing, duplicate, or mismatched IDs.
+- Added regression tests proving single-item recovery and preserving strict ID validation for multi-item responses.
+- The same logcat also records repeated authentication/quota failures and transient 400/429/503/network errors. These are separate from catalogue loading; do not mark them fixed without testing the user's actual credentials and provider responses. The log contains no AliceSW catalogue operation or `AliceSWProvider` diagnostics.
+- New source, parser, regression tests, and this bible entry are committed together. Fresh JVM tests, Android Lint, debug APK assembly/upload, and live AliceSW smoke verification are required before an installable build is offered.
+- WTR-Lab remains untouched.

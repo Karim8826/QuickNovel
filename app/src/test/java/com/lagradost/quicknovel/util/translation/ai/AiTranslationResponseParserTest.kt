@@ -94,4 +94,23 @@ class AiTranslationResponseParserTest {
         assertTrue(error?.message?.contains("incomplete response") == true)
     }
 
+    @Test
+    fun mapsSingleChunkResponseToRequestedIdWhenModelReturnsWrongId() {
+        val result = AiTranslationResponseParser.parseTranslationBatch(
+            """{"translations":[{"id":999,"text":"Recovered translation"}]}""",
+            listOf(42)
+        )
+        assertEquals(mapOf(42 to "Recovered translation"), result)
+    }
+
+    @Test
+    fun stillRejectsMismatchedIdsForMultiChunkResponses() {
+        val error = runCatching {
+            AiTranslationResponseParser.parseTranslationBatch(
+                """{"translations":[{"id":1,"text":"first"},{"id":99,"text":"second"}]}""",
+                listOf(1, 2)
+            )
+        }.exceptionOrNull()
+        assertTrue(error?.message?.contains("do not match the requested batch") == true)
+    }
 }

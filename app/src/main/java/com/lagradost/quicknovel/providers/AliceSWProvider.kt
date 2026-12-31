@@ -273,11 +273,11 @@ object AliceSWProvider : MainAPI() {
         val apiUrl = "$mainUrl/api/v1/books/$id" +
             (bookNo?.let { "?website_book_no=$it" } ?: "")
         val cover = item.string("book_cover_url") ?: record.string("cover_url", "cover", "coverUrl")
-        val synopsis = item.string("book_synopsis") ?: record.string("synopsis", "description", "intro")
+        val bookSynopsis = item.string("book_synopsis") ?: record.string("synopsis", "description", "intro")
         val latest = record.string("last_chapter_title", "last_chapter")
         return newSearchResponse(title, apiUrl) {
             posterUrl = cover?.let { fixUrl(it) }
-            synopsis = translated(synopsis, translations) ?: synopsis
+            synopsis = translated(bookSynopsis, translations) ?: bookSynopsis
             latestChapter = translated(latest, translations) ?: latest
             tags = tagStrings(record).mapNotNull { translated(it, translations) ?: it }.takeIf { it.isNotEmpty() }
         }

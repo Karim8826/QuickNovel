@@ -86,6 +86,64 @@ internal object AiTranslationResponseParser {
         throw IllegalStateException("$providerName returned no text output.")
     }
 
+
+    /**
+     * Parse one translation per requested chunk. A single-item response can be safely
+     * associated with its sole requested ID even if the model invents or changes that ID.
+     * Multi-item responses still require valid, unique IDs (or no IDs at all).
+     */
+    fun parseTranslationBatch(raw: String, expectedIds: List<Int>): Map<Int, String> {
+        val cleaned = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        val json = if (cleaned.startsWith("{") || cleaned.startsWith("[")) cleaned else {
+            val objectStart = cleaned.indexOf('{')
+            val objectEnd = cleaned.lastIndexOf('}')
+            val arrayStart = cleaned.indexOf('[')
+            val arrayEnd = cleaned.lastIndexOf(']')
+            when {
+                objectStart >= 0 && objectEnd > objectStart -> cleaned.substring(objectStart, objectEnd + 1)
+                arrayStart >= 0 && arrayEnd > arrayStart -> cleaned.substring(arrayStart, arrayEnd + 1)
+                else -> throw IllegalStateException("AI provider did not return JSON.")
+            }
+        }
+        val root = try { DataStore.mapper.readTree(json) }
+        catch (error: Exception) {
+            throw IllegalStateException("AI provider returned malformed translation JSON: ${error.message?.take(180)}")
+        }
+        val values = if (root.isArray) root else root.path("translations")
+        if (!values.isArray) throw IllegalStateException("AI provider returned an invalid translation format.")
+        if (values.size() != expectedIds.size) {
+            throw IllegalStateException("AI provider returned ${values.size()} translations for ${expectedIds.size} requested chunks. Retry can resume completed chunks.")
+        }
+        val items = values.toList()
+        if (expectedIds.size == 1) {
+            val item = items.single()
+            val text = if (item.isTextual) item.asText() else item.path("text").asText("")
+            return mapOf(expectedIds.single() to text)
+        }
+        if (items.none { it.has("id") }) {
+            return expectedIds.zip(items).associate { (id, item) ->
+                id to if (item.isTextual) item.asText() else item.path("text").asText("")
+            }
+        }
+        val result = linkedMapOf<Int, String>()
+        items.forEach { item ->
+            val node = item.path("id")
+            val id = when {
+                node.isIntegralNumber -> node.asInt()
+                node.isTextual -> node.asText().toIntOrNull() ?: -1
+                else -> -1
+            }
+            val value = item.path("text").asText("")
+            if (id < 0 || result.put(id, value) != null) {
+                throw IllegalStateException("AI provider returned duplicate or invalid chunk IDs.")
+            }
+        }
+        if (result.keys != expectedIds.toSet()) {
+            throw IllegalStateException("AI provider returned chunk IDs that do not match the requested batch.")
+        }
+        return result
+    }
+
     private fun parseJson(response: String, providerName: String) = try {
         DataStore.mapper.readTree(response)
     } catch (error: Exception) {
