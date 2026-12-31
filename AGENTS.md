@@ -423,19 +423,21 @@ The user expects this review-and-fix workflow as the normal standard, not as an 
 
 ## 9. Current branch and verification snapshot
 
-Snapshot date: **2026-12-21**. Refresh from GitHub before relying on it.
+Snapshot date: **2026-12-31**. This snapshot was refreshed from GitHub after the latest successful build.
 
 - Branch: `feature/ai-translation-modes`
-- Branch HEAD before this review-fix commit: `1e8ea3f43bf752c541a2e301e7f9d80c926a5c3e`.
-- Latest completed AI translation workflow before this review-fix commit: run `50862866905`, conclusion **success**.
-- The run passed JVM unit tests, built the debug APK, uploaded the artifact, and passed the AliceSW live API/rendered-reader smoke test.
-- Verified artifact: `quicknovel-ai-translation-debug`, artifact ID `17464993654`, size 63,903,660 bytes, not expired at snapshot time.
-- The chapter 1 fix has not yet been retested by the user.
-- Real translation through all four providers has not been verified with the user's own credentials.
-- No physical-device/emulator runtime test has been established.
-- This snapshot will be refreshed again after the current review fixes are committed and their workflow finishes.
-- The branch may have changed since this snapshot. Always inspect current HEAD and current Actions state before new implementation or reporting.
-- Latest inspected branch HEAD at the time of this log: `46ccf20822f271271985516de96b099b2f8865ea` (2026-12-22). Run `51001738166` failed at `:app:compileDebugKotlin` because `discoverActiveExport()` declared `existing` twice (the WorkInfo/range Pair and the destructured WorkInfo). Its live AliceSW API/rendered-reader smoke test passed, but Kotlin compilation failed before JVM tests; APK build/upload were skipped and no artifact exists. The duplicate declaration was corrected in `46ccf20822f271271985516de96b099b2f8865ea`; run `51005558410` was then in progress when the additional partial-stop UI defect was found. The partial-stop correction is committed separately after that run and requires its own build verification.
+- Verified application source commit: `7e64cc5033e2f74a65986eb07a5730422646f3a3`.
+- Latest completed verification: run `53026660756`, conclusion **success**.
+- Both jobs passed: JVM unit tests, Android Lint, debug APK assembly/upload, and expanded AliceSW live API/rendered-reader smoke test.
+- Verified artifact: `quicknovel-ai-translation-debug`, artifact ID `18355860985`, ZIP size 60,621,207 bytes, expires 2027-03-31.
+- Extracted APK: 97,384,080 bytes; SHA-256 `a0b21313846fae6187c3f28cf245e577e4346e1671ed7c19ef0358b494d7cdf8`.
+- APK ZIP and APK archive integrity checks passed. The APK is available from the artifact attached to run `53026660756`.
+- Live AliceSW smoke checks passed for categories, recent/popular catalogues, Chinese/English search, current `/books/{book_no}` route, internal-ID lookup, 182-chapter catalogue, public reader fallback for chapters 1–3, and the expected authentication gate on chapter 4.
+- JVM regression tests include current catalogue response parsing and single-chunk AI translation ID recovery.
+- Android Lint reports 562 warnings and 2 hints; 114 existing MissingTranslation entries are filtered by the reviewed baseline. There are no new Lint errors. Do not describe this as a zero-warning audit.
+- Bouncy Castle dependencies inherited from PDFBox are explicitly upgraded from 1.72 to 1.87; the static TrustAllX509TrustManager Lint finding remains in the dependency report and is documented for follow-up.
+- The user has not yet installed this APK. Physical-device/emulator acceptance, the user's actual four AI-model credentials, and full AI EPUB pause/stop/resume behavior remain unverified.
+- Always inspect current HEAD and current Actions state before further implementation or reporting.
 
 Useful links:
 - Branch: https://github.com/Karim8826/QuickNovel/tree/feature/ai-translation-modes
@@ -447,16 +449,25 @@ Useful links:
 
 These are outstanding verification tasks, not proof that every item is currently defective. Reproduce issues against current HEAD before changing code.
 
+### Priority 0 — AliceSW catalogue compatibility
+- [x] Update public book routing to `/books/{book_no}` and resolve public book numbers to internal API IDs.
+- [x] Support current/wrapped catalogue response records and nested book objects.
+- [x] Prevent metadata-translation failure from removing catalogue cards; preserve the original title and avoid waiting for the offline model during catalogue loading.
+- [x] Add safe request/parse diagnostics without logging credentials.
+- [x] Verify categories, recent/popular catalogues, Chinese/English search, book details, 182 chapter entries, current public book route, reader fallback for chapters 1–3, and chapter 4's authentication gate in live CI smoke tests.
+- [ ] User to install the latest APK and confirm the AliceSW catalogue loads in the Android app; collect a new logcat if it does not.
+
 ### Priority 1 — AI translation
 - [ ] Reproduce and verify the chapter 1 fix; user has not retested it.
 - [ ] Test all four implemented models.
-- [x] Fix a confirmed cache-integrity oversight: complete and partial AI translation caches now reject chunks that still contain obvious untranslated source-language text; invalid partial chunks are cleared for retry while valid checkpoints are retained. Regression tests added; workflow verification pending.
+- [x] Fix a confirmed cache-integrity oversight: complete and partial AI translation caches now reject chunks that still contain obvious untranslated source-language text; invalid partial chunks are cleared for retry while valid checkpoints are retained. Regression tests passed in run `53026660756`.
 - [ ] Verify complete Chinese-to-English coverage, including mixed-language chapters.
-- [ ] Detect missing, duplicated, reordered, or truncated batches.
+- [x] Recover a single-item translation batch when exactly one chunk was requested and exactly one translation is returned with an unexpected ID; multi-item batches still reject mismatched IDs. Regression tests passed in run `53026660756`.
+- [ ] Detect missing, duplicated, reordered, or truncated multi-item batches.
 - [ ] Verify retry/backoff and meaningful recovery from repeated failures.
 - [ ] Verify output-limit and repeated malformed-response batch splitting against the four live model APIs.
-- [x] Correct request-size recovery: split explicit HTTP 413 and size-specific HTTP 400 responses; do not recursively split unrelated HTTP 400 configuration errors. Unit coverage added; build verification pending.
-- [x] Correct offline cache behavior: allow a validated completed translation to open when no usable provider key remains. Build verification pending.
+- [x] Correct request-size recovery: split explicit HTTP 413 and size-specific HTTP 400 responses; do not recursively split unrelated HTTP 400 configuration errors. Unit coverage passed in run `53026660756`.
+- [x] Correct offline cache behavior: allow a validated completed translation to open when no usable provider key remains. Build verification passed in run `53026660756`.
 - [ ] Verify Cloudflare automatic quota failover across different Account IDs and no failover between keys sharing the same Account ID.
 - [ ] Verify multiple keys per model, persistence, status reporting, and quota handling.
 - [ ] Measure translation speed, memory, CPU, and reader responsiveness.
@@ -468,8 +479,8 @@ These are outstanding verification tasks, not proof that every item is currently
 - [ ] Verify Stop finalizes a readable partial EPUB and later re-export resumes without duplicate translation.
 - [ ] Verify opening an AI download refreshes and merges newly published chapters into the same entry.
 - [ ] Run the relevant unit tests, including non-contiguous checkpoint-index restoration.
-- [ ] Run the correct Android build workflow on current HEAD and diagnose failures.
-- [ ] Verify an APK artifact exists before offering a download link.
+- [x] Run the correct Android build workflow on current application source commit `7e64cc5033e2f74a65986eb07a5730422646f3a3`; JVM tests, Lint, APK build/upload, and live AliceSW smoke all passed in run `53026660756`.
+- [x] Verify the APK artifact exists, download it, extract it, and validate both ZIP archives before offering the link.
 - [ ] Export chapters 1–50 and verify one AI entry appears in Downloads.
 - [ ] Export chapters 51–100 and verify the same entry contains chapters 1–100 in correct order.
 - [ ] Export overlapping ranges and verify no duplicate chapters or entries.
@@ -496,11 +507,12 @@ These are outstanding verification tasks, not proof that every item is currently
 - [x] Android Lint blocker fixes in progress: API-23-safe collection operations, explicit notification permission handling, and predictive-back handling.
 - [x] AI credentials now reuse one encrypted SharedPreferences/MasterKey instance instead of rebuilding it on every getter.
 - [x] Reader AI translation now passes the actual chapter index directly rather than inferring it from the first text span.
-- [ ] Commit and verify the generated Lint baseline; 121 existing missing translations and the remaining legacy warnings must remain visible as documented debt, not silently deleted.
+- [x] Commit and verify the Lint baseline; 114 existing MissingTranslation entries are filtered and remain visible as documented debt. Latest report: 562 warnings, 2 hints, and no new Lint errors.
 - [ ] Review remaining cancellation handling, WorkManager/native download recovery, crashes, ANRs, memory/CPU, UI responsiveness, and background work.
 - [ ] Review navigation, reader, downloads, persistence, and error states.
 - [ ] Review small-screen UI, themes, long titles, scrolling, and accessibility.
-- [ ] Review high-risk dependency warnings, including BouncyCastle trust-manager warnings originating in the PDFBox dependency.
+- [x] Upgrade PDFBox's transitive Bouncy Castle Java 8 artifacts from 1.72 to 1.87 and pass JVM tests/Lint/build. The static TrustAllX509TrustManager finding still appears in Lint for bcpkix 1.87; do not suppress it without confirming whether the class is reachable/used.
+- [ ] Review remaining high-risk dependency warnings and confirm the Bouncy Castle trust-manager code is not reachable in the packaged app.
 - [ ] Regression-test existing working features affected by shared changes.
 - [ ] Complete the audit, verify a fresh APK artifact, then hand the app to the user for device acceptance testing.
 
@@ -793,3 +805,12 @@ These are outstanding verification tasks, not proof that every item is currently
 - Remaining Lint debt to address in later, isolated changes: 236 unused resources, 80 density-independent drawable icons, 40 intent-filter data-tag warnings, 39 KTX suggestions, 31 version-catalog suggestions, 28 hardcoded TextView strings, 13 missing image content descriptions, and 3 left/right RTL attributes. Do not bulk-apply automated fixes without checking behavior and resources.
 - The APK from run `53025089724` was independently extracted from the GitHub artifact ZIP and the ZIP passed integrity validation. Its extracted APK SHA-256 was `1ffc2e39f378da98cd04d01c68b7a6d0fc576715edc5590dc17117902e9295d6`; this artifact is a verified intermediate build and is superseded by the Bouncy Castle security update until that update's build passes.
 - Device installation and on-device functional acceptance remain pending; CI/live API checks do not replace user-device testing.
+
+
+### 2026-12-31 — Final release-gate result after security dependency update
+- Final source commit: `7e64cc5033e2f74a65986eb07a5730422646f3a3`.
+- Run `53026660756` completed successfully: both live-api-smoke and build jobs succeeded. JVM unit tests passed; Android Lint passed; debug APK assembly and upload passed.
+- Final artifact ID `18355860985`; extracted APK size 97,384,080 bytes; SHA-256 `a0b21313846fae6187c3f28cf245e577e4346e1671ed7c19ef0358b494d7cdf8`. ZIP and APK integrity checks passed.
+- Latest Lint report: 562 warnings, 2 hints, 114 existing MissingTranslation baseline entries filtered, no new errors. One dependency TrustAllX509TrustManager issue remains associated with Bouncy Castle 1.87; keep it visible and investigate reachability rather than suppressing it.
+- AI EPUB worker source review confirms cooperative Pause/Resume/Stop controls, checkpoint reuse, and finalization of all valid saved chapters; real-device pause/stop/restart acceptance is still pending.
+- No WTR-Lab files were changed.
